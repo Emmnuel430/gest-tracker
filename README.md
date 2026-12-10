@@ -1,4 +1,4 @@
-# GEST TRACKER — Documentation Complète (v2.18.0)
+# GEST TRACKER — Documentation Complète (v2.19.0)
 
 Bienvenue sur la documentation technique et fonctionnelle de **GEST TRACKER**, l'application moderne de gestion financière personnelle et professionnelle, conçue avec une architecture full-stack Next.js, Supabase et Prisma.
 
@@ -95,6 +95,7 @@ my-app/
 │   ├── recurrences/          # Règles d'échéances fixes
 │   ├── register/             # Inscription avec confirmation de mot de passe
 │   ├── sortant/              # Formulaire de dépense
+│   ├── virement/             # Formulaire dédié de virement interne (date rétroactive & frais)
 │   ├── layout.tsx            # Layout racine avec ThemeProvider et AppShell
 │   └── page.tsx              # Vitrine publique (visiteurs) / Redirection vers /app (connectés)
 ├── components/               # Composants React organisés par domaine
@@ -109,7 +110,7 @@ my-app/
 │   ├── public/               # PublicHeader, PublicFooter, PublicLandingView
 │   ├── recurring/            # RecurringCard, RecurringModal, RecurringAlertBanner
 │   ├── ui/                   # Button, Card, ConfirmDialog (modal de sécurité), InfoTooltip
-│   └── wallets/              # WalletCard, WalletModal, TransferModal
+│   └── wallets/              # WalletCard, WalletModal, TransferForm, TransferModal
 ├── constants/                # Catégories par défaut, moyens de paiement et configuration
 ├── lib/                      # Utilitaires réutilisables
 │   ├── auth.ts               # Récupération de l'utilisateur authentifié côté serveur
