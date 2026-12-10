@@ -4,6 +4,18 @@
 
 export const DEFAULT_RECURRING_TIMEZONE = 'Africa/Abidjan';
 export const MAX_REMINDER_ATTEMPTS = 3;
+export const HOME_URGENT_RECURRING_WINDOW_DAYS = 7;
+
+export type RecurringUrgency = 'OVERDUE' | 'TODAY' | 'TOMORROW' | 'UPCOMING' | 'LATER';
+
+export interface ClassifiedRecurringDue {
+  dueDate: Date;
+  dueDateISO: string;
+  daysUntilDue: number;
+  urgency: RecurringUrgency;
+  relativeLabel: string;
+  isUrgentForHome: boolean;
+}
 
 /**
  * Retourne la date calendaire du jour à 12:00:00 (midi) dans le fuseau horaire métier
@@ -96,6 +108,90 @@ export function formatDueDateISO(date: Date): string {
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+/**
+ * Qualifie l'urgence calendaire d'une règle mensuelle par rapport à la date du jour
+ * dans le fuseau métier (Africa/Abidjan).
+ * Gère les fins de mois 28/29/30/31 et années bissextiles via resolveDueDate.
+ */
+export function classifyMonthlyRecurringRule(
+  dayOfMonth: number,
+  today: Date = getTodayInTimeZone()
+): ClassifiedRecurringDue {
+  const todayMidday = new Date(
+    today.getFullYear(),
+    today.getMonth(),
+    today.getDate(),
+    12,
+    0,
+    0,
+    0
+  );
+  const dueDate = resolveDueDate(
+    todayMidday.getFullYear(),
+    todayMidday.getMonth(),
+    dayOfMonth
+  );
+  const daysUntilDue = Math.round(
+    (dueDate.getTime() - todayMidday.getTime()) / 86_400_000
+  );
+
+  let urgency: RecurringUrgency;
+  let relativeLabel: string;
+
+  if (daysUntilDue < 0) {
+    urgency = 'OVERDUE';
+    relativeLabel =
+      daysUntilDue === -1
+        ? 'En retard (hier)'
+        : `En retard de ${Math.abs(daysUntilDue)} j`;
+  } else if (daysUntilDue === 0) {
+    urgency = 'TODAY';
+    relativeLabel = "Échéance aujourd'hui";
+  } else if (daysUntilDue === 1) {
+    urgency = 'TOMORROW';
+    relativeLabel = 'Échéance demain';
+  } else if (daysUntilDue <= HOME_URGENT_RECURRING_WINDOW_DAYS) {
+    urgency = 'UPCOMING';
+    relativeLabel = `Dans ${daysUntilDue} jours`;
+  } else {
+    urgency = 'LATER';
+    relativeLabel = `Dans ${daysUntilDue} jours`;
+  }
+
+  return {
+    dueDate,
+    dueDateISO: formatDueDateISO(dueDate),
+    daysUntilDue,
+    urgency,
+    relativeLabel,
+    isUrgentForHome: daysUntilDue <= HOME_URGENT_RECURRING_WINDOW_DAYS,
+  };
+}
+
+/**
+ * Filtre et trie par urgence croissante les règles mensuelles échues ou proches (J <= 7)
+ * destinées au slot contextuel et au badge cloche du tableau de bord (/app).
+ */
+export function filterAndSortUrgentRecurringRules<T extends { dayOfMonth: number }>(
+  rules: T[],
+  today: Date = getTodayInTimeZone()
+): Array<T & Omit<ClassifiedRecurringDue, 'dueDate'>> {
+  return rules
+    .map((rule) => {
+      const classified = classifyMonthlyRecurringRule(rule.dayOfMonth, today);
+      return {
+        ...rule,
+        dueDateISO: classified.dueDateISO,
+        daysUntilDue: classified.daysUntilDue,
+        urgency: classified.urgency,
+        relativeLabel: classified.relativeLabel,
+        isUrgentForHome: classified.isUrgentForHome,
+      };
+    })
+    .filter((item) => item.isUrgentForHome)
+    .sort((a, b) => a.daysUntilDue - b.daysUntilDue);
 }
 
 /**
