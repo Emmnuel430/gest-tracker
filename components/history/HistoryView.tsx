@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
-import { useSearchParams } from 'next/navigation';
 import {
   ArrowLeft,
   Filter,
@@ -36,22 +35,45 @@ import {
 import { getDateRangeForPeriod, formatPeriodLabel } from '@/lib/dates';
 import { useCategories, useWallets } from '@/components/providers/ReferenceDataProvider';
 import {
+  getHistoryDataAction,
   getTransactionsPageAction,
-  getHistoryStatsAction,
   HistoryStatsResult,
 } from '@/actions/transactions';
 import { HistoryFiltersInput } from '@/lib/validations';
 import { getHistoryVisibility, HistoryTypeFilter } from '@/lib/history-visibility';
 import { filterCategoriesByType } from '@/lib/categories';
 
+type ActiveTab = 'list' | 'analytics' | 'comparison';
+
+export interface InitialHistoryFilters {
+  period?: PeriodType;
+  type?: HistoryTypeFilter;
+  category?: string;
+  payment?: string;
+  search?: string;
+  tab?: ActiveTab;
+  startDate?: string;
+  endDate?: string;
+}
+
 interface HistoryViewProps {
+  initialFilters?: InitialHistoryFilters;
   initialTransactions?: Transaction[];
   initialNextCursor?: string | null;
   initialTotalCount?: number;
   initialStats?: HistoryStatsResult | null;
 }
 
-type ActiveTab = 'list' | 'analytics' | 'comparison';
+interface HistoryQueryState {
+  period: PeriodType;
+  type: HistoryTypeFilter;
+  category: string;
+  payment: string;
+  search: string;
+  tab: ActiveTab;
+  startDate: string;
+  endDate: string;
+}
 
 function getDefaultMonthStartISO(): string {
   const now = new Date();
@@ -66,30 +88,33 @@ function getDefaultTodayISO(): string {
 }
 
 export function HistoryView({
+  initialFilters,
   initialTransactions = [],
   initialNextCursor = null,
   initialTotalCount = 0,
   initialStats = null,
 }: HistoryViewProps) {
-  const searchParams = useSearchParams();
   const { categories, getCategoryColor } = useCategories();
   const { wallets } = useWallets({ includeArchived: true, includeDeleted: true });
 
-  // Initialisation à partir des query params ou valeurs par défaut
-  const initialPeriod = (searchParams.get('period') as PeriodType) || 'month';
-  const rawType = (searchParams.get('type') as HistoryTypeFilter) || 'all';
+  // Initialisation déterministe depuis les props SSR (aucun useSearchParams ni fetch au montage)
+  const initialPeriod: PeriodType = initialFilters?.period || 'month';
+  const rawType = initialFilters?.type || 'all';
   const initialType: HistoryTypeFilter =
     rawType === 'INCOME' || rawType === 'EXPENSE' || rawType === 'TRANSFER' ? rawType : 'all';
 
-  const rawCategory = searchParams.get('category') || 'all';
+  const rawCategory = initialFilters?.category || 'all';
   const initialCategory =
     initialType === 'all' || initialType === 'TRANSFER' ? 'all' : rawCategory;
 
-  const initialPayment = searchParams.get('payment') || 'all';
-  const initialSearch = searchParams.get('q') || '';
-  const initialTab = (searchParams.get('tab') as ActiveTab) || 'list';
-  const initialStart = searchParams.get('start') || getDefaultMonthStartISO();
-  const initialEnd = searchParams.get('end') || getDefaultTodayISO();
+  const initialPayment = initialFilters?.payment || 'all';
+  const initialSearch = initialFilters?.search || '';
+  const initialTab: ActiveTab =
+    initialFilters?.tab === 'analytics' || initialFilters?.tab === 'comparison'
+      ? initialFilters.tab
+      : 'list';
+  const initialStart = initialFilters?.startDate || getDefaultMonthStartISO();
+  const initialEnd = initialFilters?.endDate || getDefaultTodayISO();
 
   // États principaux
   const [period, setPeriod] = useState<PeriodType>(initialPeriod);
@@ -101,14 +126,6 @@ export function HistoryView({
   const [debouncedSearch, setDebouncedSearch] = useState<string>(initialSearch);
   const [analyticsMode, setAnalyticsMode] = useState<'EXPENSE' | 'INCOME'>('EXPENSE');
 
-  // Debounce 300ms sur la recherche textuelle
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(searchInput.trim());
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [searchInput]);
-
   // Pagination et données serveur
   const [transactions, setTransactions] = useState<Transaction[]>(initialTransactions);
   const [nextCursor, setNextCursor] = useState<string | null>(initialNextCursor);
@@ -118,7 +135,7 @@ export function HistoryView({
   const [serverStats, setServerStats] = useState<HistoryStatsResult | null>(initialStats);
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | null>(null);
 
-  // Dates personnalisées initialisées depuis l'URL (plus de date codée en dur)
+  // Dates personnalisées initialisées depuis les props SSR (plus de date codée en dur)
   const [customStartDate, setCustomStartDate] = useState<string>(initialStart);
   const [customEndDate, setCustomEndDate] = useState<string>(initialEnd);
   const [appliedCustomDates, setAppliedCustomDates] = useState<{
@@ -134,6 +151,134 @@ export function HistoryView({
     initialType !== 'all' || initialCategory !== 'all' || initialPayment !== 'all'
   );
 
+  const requestIdRef = useRef<number>(0);
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const applyFilterUpdateRef = useRef<
+    (overrides: Partial<HistoryQueryState>, shouldFetch?: boolean) => void
+  >(() => {});
+
+  // Nettoyage du timer de recherche au démontage
+  useEffect(() => {
+    return () => {
+      if (searchTimerRef.current) {
+        clearTimeout(searchTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Synchronisation URL déclenchée uniquement lors d'une interaction utilisateur explicite
+  const syncUrlParams = useCallback((state: HistoryQueryState) => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams();
+
+    if (state.period !== 'month') params.set('period', state.period);
+    if (state.tab !== 'list') params.set('tab', state.tab);
+    if (state.type !== 'all') params.set('type', state.type);
+    if (state.category !== 'all') params.set('category', state.category);
+    if (state.payment !== 'all') params.set('payment', state.payment);
+    if (state.search) params.set('q', state.search);
+    if (state.period === 'custom') {
+      params.set('start', state.startDate);
+      params.set('end', state.endDate);
+    }
+
+    const queryString = params.toString();
+    const newUrl = queryString ? `/historique?${queryString}` : '/historique';
+    const currentUrl = `${window.location.pathname}${window.location.search}`;
+    if (currentUrl !== newUrl) {
+      window.history.replaceState(window.history.state, '', newUrl);
+    }
+  }, []);
+
+  // Chargement serveur unifié (1 seul POST /historique, déclenché uniquement sur action utilisateur)
+  const loadDataForState = useCallback(async (state: HistoryQueryState) => {
+    const reqId = ++requestIdRef.current;
+    setIsLoadingPage(true);
+    const filterParams: HistoryFiltersInput = {
+      period: state.period,
+      type: state.type,
+      category: state.category,
+      payment: state.payment,
+      search: state.search,
+      startDate: state.period === 'custom' ? state.startDate : undefined,
+      endDate: state.period === 'custom' ? state.endDate : undefined,
+      tab: 'list',
+    };
+
+    try {
+      const bundleRes = await getHistoryDataAction(filterParams, 20);
+      if (reqId !== requestIdRef.current) return;
+
+      if (bundleRes.success && bundleRes.data) {
+        setTransactions(bundleRes.data.page.items);
+        setNextCursor(bundleRes.data.page.nextCursor);
+        setTotalCount(bundleRes.data.page.totalCount);
+        setServerStats(bundleRes.data.stats);
+      }
+    } finally {
+      if (reqId === requestIdRef.current) {
+        setIsLoadingPage(false);
+      }
+    }
+  }, []);
+
+  const buildCurrentState = useCallback(
+    (overrides?: Partial<HistoryQueryState>): HistoryQueryState => {
+      const nextPeriod = overrides?.period ?? period;
+      const nextType = overrides?.type ?? typeFilter;
+      const nextCategory = overrides?.category ?? categoryFilter;
+      const nextPayment = overrides?.payment ?? paymentFilter;
+      const nextSearch = overrides?.search ?? debouncedSearch;
+      const rawNextTab = overrides?.tab ?? activeTab;
+      const nextStartDate = overrides?.startDate ?? appliedCustomDates.start;
+      const nextEndDate = overrides?.endDate ?? appliedCustomDates.end;
+
+      const nextVisibility = getHistoryVisibility({
+        period: nextPeriod,
+        type: nextType,
+        category: nextCategory,
+        payment: nextPayment,
+        activeTab: rawNextTab,
+      });
+
+      return {
+        period: nextPeriod,
+        type: nextType,
+        category: nextCategory,
+        payment: nextPayment,
+        search: nextSearch,
+        tab: nextVisibility.effectiveActiveTab,
+        startDate: nextStartDate,
+        endDate: nextEndDate,
+      };
+    },
+    [period, typeFilter, categoryFilter, paymentFilter, debouncedSearch, activeTab, appliedCustomDates]
+  );
+
+  const applyFilterUpdate = useCallback(
+    (overrides: Partial<HistoryQueryState>, shouldFetch = true) => {
+      const nextState = buildCurrentState(overrides);
+      setPeriod(nextState.period);
+      setTypeFilter(nextState.type);
+      setCategoryFilter(nextState.category);
+      setPaymentFilter(nextState.payment);
+      setDebouncedSearch(nextState.search);
+      setActiveTab(nextState.tab);
+      if (overrides.startDate !== undefined || overrides.endDate !== undefined) {
+        setAppliedCustomDates({ start: nextState.startDate, end: nextState.endDate });
+      }
+      syncUrlParams(nextState);
+      if (shouldFetch) {
+        void loadDataForState(nextState);
+      }
+    },
+    [buildCurrentState, syncUrlParams, loadDataForState]
+  );
+
+  useEffect(() => {
+    applyFilterUpdateRef.current = applyFilterUpdate;
+  }, [applyFilterUpdate]);
+
   // Nombre de filtres actifs
   const activeFiltersCount = useMemo(() => {
     let count = 0;
@@ -147,11 +292,17 @@ export function HistoryView({
   const hasActiveFilters = activeFiltersCount > 0;
 
   const resetAllFilters = () => {
-    setTypeFilter('all');
-    setCategoryFilter('all');
-    setPaymentFilter('all');
+    if (searchTimerRef.current) {
+      clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    }
     setSearchInput('');
-    setDebouncedSearch('');
+    applyFilterUpdate({
+      type: 'all',
+      category: 'all',
+      payment: 'all',
+      search: '',
+    });
   };
 
   // Catégories dépendantes du type sélectionné
@@ -160,19 +311,61 @@ export function HistoryView({
     return filterCategoriesByType(categories, typeFilter);
   }, [categories, typeFilter]);
 
+  const handlePeriodChange = (newPeriod: PeriodType) => {
+    if (newPeriod === period) return;
+    applyFilterUpdate({ period: newPeriod }, newPeriod !== 'custom');
+  };
+
   const handleTypeChange = (newType: HistoryTypeFilter) => {
-    setTypeFilter(newType);
+    let nextCategory = categoryFilter;
     if (newType === 'all' || newType === 'TRANSFER') {
-      setCategoryFilter('all');
+      nextCategory = 'all';
     } else {
       const allowed = filterCategoriesByType(categories, newType);
       const stillValid = allowed.some(
         (c) => c.name.toLowerCase() === categoryFilter.toLowerCase()
       );
       if (!stillValid) {
-        setCategoryFilter('all');
+        nextCategory = 'all';
       }
     }
+    applyFilterUpdate({ type: newType, category: nextCategory });
+  };
+
+  const handleCategoryChange = (newCategory: string) => {
+    applyFilterUpdate({ category: newCategory });
+  };
+
+  const handlePaymentChange = (newPayment: string) => {
+    applyFilterUpdate({ payment: newPayment });
+  };
+
+  const handleSearchInputChange = (value: string) => {
+    setSearchInput(value);
+    if (searchTimerRef.current) {
+      clearTimeout(searchTimerRef.current);
+    }
+    const trimmed = value.trim();
+    searchTimerRef.current = setTimeout(() => {
+      searchTimerRef.current = null;
+      applyFilterUpdateRef.current({ search: trimmed });
+    }, 300);
+  };
+
+  const handleClearSearch = () => {
+    if (searchTimerRef.current) {
+      clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    }
+    setSearchInput('');
+    if (debouncedSearch !== '') {
+      applyFilterUpdate({ search: '' });
+    }
+  };
+
+  const handleTabChange = (nextTab: ActiveTab) => {
+    if (nextTab === activeTab) return;
+    applyFilterUpdate({ tab: nextTab }, false);
   };
 
   // Liste dynamique des portefeuilles disponibles (hors chaînes composites "A -> B")
@@ -208,104 +401,12 @@ export function HistoryView({
     });
   }, [period, typeFilter, categoryFilter, paymentFilter, activeTab]);
 
-  // Redirection automatique si l'onglet actif devient masqué
-  useEffect(() => {
-    if (activeTab !== visibility.effectiveActiveTab) {
-      setActiveTab(visibility.effectiveActiveTab);
-    }
-  }, [activeTab, visibility.effectiveActiveTab]);
-
-  // Synchronisation des filtres dans l'URL uniquement si l'URL change réellement
-  // (préserve window.history.state pour éviter les re-renders en boucle du routeur Next.js 16)
-  useEffect(() => {
-    const params = new URLSearchParams();
-
-    if (period !== 'month') params.set('period', period);
-    if (activeTab !== 'list') params.set('tab', activeTab);
-    if (typeFilter !== 'all') params.set('type', typeFilter);
-    if (categoryFilter !== 'all') params.set('category', categoryFilter);
-    if (paymentFilter !== 'all') params.set('payment', paymentFilter);
-    if (debouncedSearch) params.set('q', debouncedSearch);
-    if (period === 'custom') {
-      params.set('start', appliedCustomDates.start);
-      params.set('end', appliedCustomDates.end);
-    }
-
-    const queryString = params.toString();
-    const newUrl = queryString ? `/historique?${queryString}` : '/historique';
-    const currentUrl = `${window.location.pathname}${window.location.search}`;
-    if (currentUrl !== newUrl) {
-      window.history.replaceState(window.history.state, '', newUrl);
-    }
-  }, [period, activeTab, typeFilter, categoryFilter, paymentFilter, debouncedSearch, appliedCustomDates]);
-
   const currentRange = useMemo(() => {
     if (period === 'custom') {
       return getDateRangeForPeriod('custom', appliedCustomDates.start, appliedCustomDates.end);
     }
     return getDateRangeForPeriod(period);
   }, [period, appliedCustomDates]);
-
-  const filterKey = useMemo(
-    () =>
-      JSON.stringify([
-        period,
-        typeFilter,
-        categoryFilter,
-        paymentFilter,
-        debouncedSearch,
-        period === 'custom' ? appliedCustomDates.start : '',
-        period === 'custom' ? appliedCustomDates.end : '',
-      ]),
-    [period, typeFilter, categoryFilter, paymentFilter, debouncedSearch, appliedCustomDates]
-  );
-
-  const requestIdRef = useRef<number>(0);
-
-  // Chargement des données paginées et statistiques serveur (sans dépendance sur activeTab -> bascule 0ms !)
-  const loadData = useCallback(async () => {
-    const reqId = ++requestIdRef.current;
-    setIsLoadingPage(true);
-    const filterParams: HistoryFiltersInput = {
-      period,
-      type: typeFilter,
-      category: categoryFilter,
-      payment: paymentFilter,
-      search: debouncedSearch,
-      startDate: period === 'custom' ? appliedCustomDates.start : undefined,
-      endDate: period === 'custom' ? appliedCustomDates.end : undefined,
-      tab: 'list',
-    };
-
-    const [pageRes, statsRes] = await Promise.all([
-      getTransactionsPageAction(filterParams, null, 20),
-      getHistoryStatsAction(filterParams),
-    ]);
-
-    if (reqId !== requestIdRef.current) return;
-
-    if (pageRes.success && pageRes.data) {
-      setTransactions(pageRes.data.items);
-      setNextCursor(pageRes.data.nextCursor);
-      setTotalCount(pageRes.data.totalCount);
-    }
-    if (statsRes.success && statsRes.data) {
-      setServerStats(statsRes.data);
-    }
-    setIsLoadingPage(false);
-  }, [period, typeFilter, categoryFilter, paymentFilter, debouncedSearch, appliedCustomDates]);
-
-  const lastLoadedFilterKeyRef = useRef<string | null>(
-    initialTransactions.length > 0 || initialStats !== null ? filterKey : null
-  );
-
-  useEffect(() => {
-    if (lastLoadedFilterKeyRef.current === filterKey) {
-      return;
-    }
-    lastLoadedFilterKeyRef.current = filterKey;
-    loadData();
-  }, [filterKey, loadData]);
 
   const handleLoadMore = async () => {
     if (!nextCursor || isLoadingMore) return;
@@ -321,23 +422,26 @@ export function HistoryView({
       tab: 'list',
     };
 
-    const res = await getTransactionsPageAction(filterParams, nextCursor, 20);
-    if (res.success && res.data) {
-      setTransactions((prev) => [...prev, ...res.data.items]);
-      setNextCursor(res.data.nextCursor);
+    try {
+      const res = await getTransactionsPageAction(filterParams, nextCursor, 20);
+      if (res.success && res.data) {
+        setTransactions((prev) => [...prev, ...res.data.items]);
+        setNextCursor(res.data.nextCursor);
+      }
+    } finally {
+      setIsLoadingMore(false);
     }
-    setIsLoadingMore(false);
   };
 
   const handleTransactionDeleted = (id: string) => {
     setTransactions((prev) => prev.filter((t) => t.id !== id));
     setTotalCount((prev) => Math.max(0, prev - 1));
-    loadData();
+    void loadDataForState(buildCurrentState());
   };
 
   const handleTransactionUpdated = (updated: Transaction) => {
     setTransactions((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
-    loadData();
+    void loadDataForState(buildCurrentState());
   };
 
   const handleCustomDateChange = (start: string, end: string) => {
@@ -347,11 +451,23 @@ export function HistoryView({
 
   const handleApplyCustomRange = async () => {
     setIsLoadingCustom(true);
+    const nextState = buildCurrentState({
+      period: 'custom',
+      startDate: customStartDate,
+      endDate: customEndDate,
+    });
+    setPeriod('custom');
+    setActiveTab(nextState.tab);
     setAppliedCustomDates({
       start: customStartDate,
       end: customEndDate,
     });
-    setIsLoadingCustom(false);
+    syncUrlParams(nextState);
+    try {
+      await loadDataForState(nextState);
+    } finally {
+      setIsLoadingCustom(false);
+    }
   };
 
   // Type effectif pour l'onglet Graphiques (explicitement basculable lorsque type === 'all')
@@ -458,7 +574,7 @@ export function HistoryView({
       {/* 1. Sélecteur de Période */}
       <PeriodSelector
         currentPeriod={period}
-        onSelectPeriod={setPeriod}
+        onSelectPeriod={handlePeriodChange}
         customStartDate={customStartDate}
         customEndDate={customEndDate}
         onCustomDateChange={handleCustomDateChange}
@@ -475,7 +591,7 @@ export function HistoryView({
         <input
           type="search"
           value={searchInput}
-          onChange={(e) => setSearchInput(e.target.value)}
+          onChange={(e) => handleSearchInputChange(e.target.value)}
           placeholder="Rechercher une note, catégorie ou compte..."
           aria-label="Rechercher dans l'historique"
           className="w-full bg-white dark:bg-[#1E293B] border-2 border-[#111827] dark:border-[#334155] rounded-xl pl-9 pr-9 py-2 text-xs sm:text-sm font-semibold text-[#111827] dark:text-white shadow-[2px_2px_0px_0px_#111827] dark:shadow-[2px_2px_0px_0px_#000000] focus:outline-none"
@@ -483,10 +599,7 @@ export function HistoryView({
         {searchInput && (
           <button
             type="button"
-            onClick={() => {
-              setSearchInput('');
-              setDebouncedSearch('');
-            }}
+            onClick={handleClearSearch}
             aria-label="Effacer la recherche"
             className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-neutral-500 hover:text-[#111827] dark:hover:text-white cursor-pointer"
           >
@@ -537,7 +650,7 @@ export function HistoryView({
               </label>
               <select
                 value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
+                onChange={(e) => handleCategoryChange(e.target.value)}
                 disabled={typeFilter === 'all' || typeFilter === 'TRANSFER'}
                 className={`w-full border-2 border-[#111827] dark:border-[#334155] rounded-lg p-2 text-xs font-bold text-[#111827] dark:text-white shadow-[2px_2px_0px_0px_#111827] dark:shadow-[2px_2px_0px_0px_#000000] ${
                   typeFilter === 'all' || typeFilter === 'TRANSFER'
@@ -568,7 +681,7 @@ export function HistoryView({
               </label>
               <select
                 value={paymentFilter}
-                onChange={(e) => setPaymentFilter(e.target.value)}
+                onChange={(e) => handlePaymentChange(e.target.value)}
                 className="w-full bg-[#EFF6FF] dark:bg-[#131C31] border-2 border-[#111827] dark:border-[#334155] rounded-lg p-2 text-xs font-bold text-[#111827] dark:text-white shadow-[2px_2px_0px_0px_#111827] dark:shadow-[2px_2px_0px_0px_#000000]"
               >
                 <option value="all">Tous les comptes</option>
@@ -607,7 +720,7 @@ export function HistoryView({
           {categoryFilter !== 'all' && (
             <button
               type="button"
-              onClick={() => setCategoryFilter('all')}
+              onClick={() => handleCategoryChange('all')}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-black bg-white dark:bg-[#1E293B] text-[#111827] dark:text-white border-2 border-[#111827] dark:border-[#475569] shadow-[1.5px_1.5px_0px_0px_#111827] cursor-pointer"
             >
               <span>Catégorie : {categoryFilter}</span>
@@ -617,7 +730,7 @@ export function HistoryView({
           {paymentFilter !== 'all' && (
             <button
               type="button"
-              onClick={() => setPaymentFilter('all')}
+              onClick={() => handlePaymentChange('all')}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-black bg-white dark:bg-[#1E293B] text-[#111827] dark:text-white border-2 border-[#111827] dark:border-[#475569] shadow-[1.5px_1.5px_0px_0px_#111827] cursor-pointer"
             >
               <span>Compte : {paymentFilter}</span>
@@ -627,10 +740,7 @@ export function HistoryView({
           {debouncedSearch && (
             <button
               type="button"
-              onClick={() => {
-                setSearchInput('');
-                setDebouncedSearch('');
-              }}
+              onClick={handleClearSearch}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-black bg-[#DBEAFE] dark:bg-[#1E3A8A] text-[#1D4ED8] dark:text-white border-2 border-[#111827] dark:border-white shadow-[1.5px_1.5px_0px_0px_#111827] cursor-pointer"
             >
               <span>&laquo; {debouncedSearch} &raquo;</span>
@@ -738,7 +848,7 @@ export function HistoryView({
       >
         <button
           type="button"
-          onClick={() => setActiveTab('list')}
+          onClick={() => handleTabChange('list')}
           className={`py-2 px-1 text-center font-black text-xs uppercase rounded-lg border-2 transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
             activeTab === 'list'
               ? 'bg-[#2563EB] border-[#111827] dark:border-white text-white shadow-[2px_2px_0px_0px_#111827] dark:shadow-[2px_2px_0px_0px_#000000]'
@@ -752,7 +862,7 @@ export function HistoryView({
         {visibility.showAnalyticsTab && (
           <button
             type="button"
-            onClick={() => setActiveTab('analytics')}
+            onClick={() => handleTabChange('analytics')}
             className={`py-2 px-1 text-center font-black text-xs uppercase rounded-lg border-2 transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
               activeTab === 'analytics'
                 ? 'bg-[#2563EB] border-[#111827] dark:border-white text-white shadow-[2px_2px_0px_0px_#111827] dark:shadow-[2px_2px_0px_0px_#000000]'
@@ -767,7 +877,7 @@ export function HistoryView({
         {visibility.showComparisonTab && (
           <button
             type="button"
-            onClick={() => setActiveTab('comparison')}
+            onClick={() => handleTabChange('comparison')}
             className={`py-2 px-1 text-center font-black text-xs uppercase rounded-lg border-2 transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
               activeTab === 'comparison'
                 ? 'bg-[#2563EB] border-[#111827] dark:border-white text-white shadow-[2px_2px_0px_0px_#111827] dark:shadow-[2px_2px_0px_0px_#000000]'

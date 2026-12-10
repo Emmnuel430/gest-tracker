@@ -247,6 +247,11 @@ export interface HistoryStatsResult {
   periodComparison: PeriodComparisonData | null;
 }
 
+export interface HistoryBundleResult {
+  page: TransactionsPageResult;
+  stats: HistoryStatsResult;
+}
+
 /**
  * Construit la clause Prisma de filtrage pour l'historique (incluant recherche q et virements par compte).
  */
@@ -486,6 +491,139 @@ export async function getHistoryStatsAction(
     return {
       success: false,
       error: getErrorMessage(error) || 'Impossible de calculer les statistiques d’historique',
+    };
+  }
+}
+
+/**
+ * Récupère en un seul aller-retour serveur la première page paginée et les statistiques
+ * complètes de l'historique (1 vérification Auth, 1 clause Prisma, 0 requête dupliquée).
+ */
+export async function getHistoryDataAction(
+  filters: HistoryFiltersInput,
+  pageSize = 20
+): Promise<ActionResponse<HistoryBundleResult>> {
+  try {
+    const user = await getAuthenticatedUser();
+
+    let currentRange: DateRange | null = null;
+    if (filters.period && filters.period !== 'all') {
+      const p = filters.period as PeriodType;
+      currentRange = getDateRangeForPeriod(p, filters.startDate, filters.endDate);
+    } else if (filters.startDate && filters.endDate) {
+      currentRange = getDateRangeForPeriod('custom', filters.startDate, filters.endDate);
+    }
+
+    const where = await buildHistoryWhereClause(user.id, filters, currentRange);
+
+    const [userCategories, userWallets, currentTxsRaw] = await Promise.all([
+      prisma.category.findMany({
+        where: { userId: user.id },
+        select: { name: true, color: true },
+      }),
+      prisma.wallet.findMany({
+        where: { userId: user.id },
+        select: { name: true, color: true },
+      }),
+      prisma.transaction.findMany({
+        where,
+        orderBy: [{ date: 'desc' }, { id: 'desc' }],
+      }),
+    ]);
+
+    const categoryColorMap = new Map<string, string>();
+    for (const c of userCategories) {
+      categoryColorMap.set(c.name.toLowerCase(), c.color);
+    }
+    const getCatColor = (name: string) => categoryColorMap.get(name.toLowerCase()) || '#9E9E9E';
+
+    const walletColorMap = new Map<string, string>();
+    for (const w of userWallets) {
+      walletColorMap.set(w.name.toLowerCase(), w.color);
+    }
+    const getWalletColor = (name: string) => walletColorMap.get(name.toLowerCase()) || '#2563EB';
+
+    const currentTxs = currentTxsRaw.map(serializeTransaction);
+
+    // Première page paginée (compatible avec getTransactionsPageAction + cursor)
+    const totalCount = currentTxs.length;
+    const hasMore = currentTxs.length > pageSize;
+    const items = hasMore ? currentTxs.slice(0, pageSize) : currentTxs;
+    const nextCursor = hasMore ? items[items.length - 1].id : null;
+
+    // Statistiques financières
+    const summary = calculateFinancialSummary(currentTxs);
+    const transferTxs = currentTxs.filter((t) => t.type === 'TRANSFER');
+    const transferVolume = transferTxs.reduce((acc, t) => acc + Math.abs(Number(t.amount)), 0);
+    const transferCount = transferTxs.length;
+
+    const expenseCategoryBreakdown = calculateCategoryBreakdown(currentTxs, 'EXPENSE', getCatColor);
+    const incomeCategoryBreakdown = calculateCategoryBreakdown(currentTxs, 'INCOME', getCatColor);
+    const categoryBreakdown =
+      filters.type === 'INCOME' ? incomeCategoryBreakdown : expenseCategoryBreakdown;
+
+    const expensePaymentBreakdown = calculatePaymentMethodBreakdown(
+      currentTxs.filter((t) => t.type === 'EXPENSE')
+    );
+    const incomePaymentBreakdown = calculatePaymentMethodBreakdown(
+      currentTxs.filter((t) => t.type === 'INCOME')
+    );
+    const paymentBreakdown =
+      filters.type === 'INCOME' ? incomePaymentBreakdown : expensePaymentBreakdown;
+
+    let periodComparison: PeriodComparisonData | null = null;
+    if (
+      currentRange &&
+      filters.period !== 'custom' &&
+      filters.period !== 'all' &&
+      filters.type !== 'TRANSFER'
+    ) {
+      const p = filters.period as PeriodType;
+      const prevRange = getPreviousDateRange(p, currentRange);
+      const wherePrev = await buildHistoryWhereClause(user.id, filters, prevRange);
+
+      const prevTxsRaw = await prisma.transaction.findMany({
+        where: wherePrev,
+      });
+      const prevTxs = prevTxsRaw.map(serializeTransaction);
+
+      const currentCompareTxs =
+        filters.type === 'INCOME'
+          ? currentTxs.filter((t) => t.type === 'INCOME')
+          : currentTxs.filter((t) => t.type === 'EXPENSE');
+      const prevCompareTxs =
+        filters.type === 'INCOME'
+          ? prevTxs.filter((t) => t.type === 'INCOME')
+          : prevTxs.filter((t) => t.type === 'EXPENSE');
+
+      periodComparison = buildPeriodComparison(currentCompareTxs, prevCompareTxs, getWalletColor);
+    }
+
+    return {
+      success: true,
+      data: {
+        page: {
+          items,
+          nextCursor,
+          totalCount,
+        },
+        stats: {
+          summary,
+          transferVolume,
+          transferCount,
+          categoryBreakdown,
+          incomeCategoryBreakdown,
+          paymentBreakdown,
+          incomePaymentBreakdown,
+          periodComparison,
+        },
+      },
+    };
+  } catch (error: unknown) {
+    console.error('Erreur getHistoryDataAction :', error);
+    return {
+      success: false,
+      error: getErrorMessage(error) || 'Impossible de charger l’historique',
     };
   }
 }

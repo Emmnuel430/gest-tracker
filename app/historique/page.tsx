@@ -1,7 +1,9 @@
-import { getTransactionsPageAction, getHistoryStatsAction } from '@/actions/transactions';
+import { getHistoryDataAction } from '@/actions/transactions';
 import { HistoryView } from '@/components/history/HistoryView';
 import { HistoryFiltersSchema } from '@/lib/validations';
 import { requireOnboarding } from '@/lib/onboarding';
+import { PeriodType } from '@/types/period';
+import { HistoryTypeFilter } from '@/lib/history-visibility';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,18 +46,34 @@ export default async function HistoriquePage({ searchParams }: HistoriquePagePro
         tab: 'list' as const,
       };
 
-  const [pageRes, statsRes] = await Promise.all([
-    getTransactionsPageAction(filters, null, 20),
-    getHistoryStatsAction(filters),
-  ]);
+  const bundleRes = await getHistoryDataAction(filters, 20);
 
-  const initialTransactions = pageRes.success && pageRes.data ? pageRes.data.items : [];
-  const initialNextCursor = pageRes.success && pageRes.data ? pageRes.data.nextCursor : null;
-  const initialTotalCount = pageRes.success && pageRes.data ? pageRes.data.totalCount : 0;
-  const initialStats = statsRes.success && statsRes.data ? statsRes.data : null;
+  const initialTransactions = bundleRes.success && bundleRes.data ? bundleRes.data.page.items : [];
+  const initialNextCursor = bundleRes.success && bundleRes.data ? bundleRes.data.page.nextCursor : null;
+  const initialTotalCount = bundleRes.success && bundleRes.data ? bundleRes.data.page.totalCount : 0;
+  const initialStats = bundleRes.success && bundleRes.data ? bundleRes.data.stats : null;
+
+  const normalizedType: HistoryTypeFilter =
+    filters.type === 'INCOME' || filters.type === 'EXPENSE' || filters.type === 'TRANSFER'
+      ? filters.type
+      : 'all';
 
   return (
     <HistoryView
+      initialFilters={{
+        period: (filters.period as PeriodType) || 'month',
+        type: normalizedType,
+        category:
+          normalizedType === 'all' || normalizedType === 'TRANSFER'
+            ? 'all'
+            : filters.category || 'all',
+        payment: filters.payment || 'all',
+        search: filters.search || '',
+        tab:
+          filters.tab === 'analytics' || filters.tab === 'comparison' ? filters.tab : 'list',
+        startDate: filters.startDate,
+        endDate: filters.endDate,
+      }}
       initialTransactions={initialTransactions}
       initialNextCursor={initialNextCursor}
       initialTotalCount={initialTotalCount}

@@ -100,6 +100,38 @@ describe('Version 2.19.0 — Page /virement, Fiabilisation Flux & Refonte Filtre
     assert.match(historyView, /debouncedSearch/);
   });
 
+  test('Anti-boucle /historique : zéro useSearchParams, zéro fetch en useEffect, action unifiée getHistoryDataAction', () => {
+    const historyView = fs.readFileSync(
+      path.join(rootDir, 'components', 'history', 'HistoryView.tsx'),
+      'utf8'
+    );
+    const historyPage = fs.readFileSync(
+      path.join(rootDir, 'app', 'historique', 'page.tsx'),
+      'utf8'
+    );
+
+    assert.equal(/\buseSearchParams\s*\(/.test(historyView), false);
+    assert.match(historyView, /getHistoryDataAction/);
+    assert.equal(/\bgetHistoryStatsAction\s*\(/.test(historyView), false);
+    assert.match(historyPage, /getHistoryDataAction/);
+    assert.match(historyPage, /initialFilters=/);
+
+    // Aucun useEffect ne doit appeler loadDataForState ni replaceState
+    const effectBlocks = historyView.match(/useEffect\([\s\S]*?\}\s*,\s*\[[^\]]*\]\s*\)/g) || [];
+    for (const block of effectBlocks) {
+      assert.equal(
+        block.includes('loadDataForState'),
+        false,
+        'Un useEffect appelle loadDataForState (risque de boucle API)'
+      );
+      assert.equal(
+        block.includes('replaceState'),
+        false,
+        'Un useEffect appelle replaceState au montage (risque de boucle routeur)'
+      );
+    }
+  });
+
   test('Zéro Emoji et Zéro Glyphe Unicode décoratif sur les fichiers de la v2.19.0', () => {
     const filesToCheck = [
       path.join(rootDir, 'app', 'virement', 'page.tsx'),
