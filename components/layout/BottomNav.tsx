@@ -23,10 +23,10 @@ function BottomNavButton({ item }: { item: NavItem }) {
       className={cn(
         'flex flex-col items-center justify-center py-1 sm:py-1.5 px-1 sm:px-2 rounded-xl sm:rounded-2xl transition-all cursor-pointer group select-none border-2',
         item.isActive
-          ? 'bg-[#2563EB] text-white border-[#111827] dark:border-white shadow-[3px_3px_0px_0px_#111827] dark:shadow-[3px_3px_0px_0px_#FFFFFF] -translate-y-1'
+          ? 'bg-[#2563EB] text-white border-[#111827] dark:border-white shadow-[2px_2px_0px_0px_#111827] dark:shadow-[2px_2px_0px_0px_#000000]'
           : pending
           ? 'bg-[#FFE600] text-[#111827] border-[#111827] dark:border-white shadow-[2px_2px_0px_0px_#111827] scale-95 animate-pulse'
-          : 'bg-white dark:bg-[#1E293B] border-transparent hover:border-[#111827] dark:hover:border-white hover:shadow-[2px_2px_0px_0px_#111827] dark:hover:shadow-[2px_2px_0px_0px_#FFFFFF]'
+          : 'bg-transparent border-transparent hover:bg-neutral-100 dark:hover:bg-slate-800/70'
       )}
       title={item.title}
     >
@@ -118,7 +118,7 @@ export function BottomNav() {
   return (
     <nav
       aria-label="Navigation principale"
-      className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#0F172A]/95 border-t-3 border-[#111827] dark:border-white shadow-[0_-6px_0_0_#111827] dark:shadow-[0_-6px_0_0_#000000] px-2 sm:px-4 pt-2 sm:pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] transition-colors"
+      className="fixed bottom-0 left-0 right-0 z-40 bg-white dark:bg-[#0F172A] border-t-2 border-[#111827] dark:border-[#334155] px-2 sm:px-4 pt-2 pb-[max(0.65rem,env(safe-area-inset-bottom))] transition-colors"
     >
       <div className="max-w-md mx-auto grid grid-cols-4 gap-1.5 sm:gap-2.5 items-center">
         {navItems.map((item) => (

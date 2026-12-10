@@ -1,4 +1,4 @@
-# GEST TRACKER — Documentation Complète (v2.17.0)
+# GEST TRACKER — Documentation Complète (v2.18.0)
 
 Bienvenue sur la documentation technique et fonctionnelle de **GEST TRACKER**, l'application moderne de gestion financière personnelle et professionnelle, conçue avec une architecture full-stack Next.js, Supabase et Prisma.
 
@@ -59,7 +59,7 @@ La devise native de l'application est le **Franc CFA (FCFA)**.
 - **Validation des données :** [Zod](https://zod.dev/) pour toutes les entrées utilisateur et Server Actions.
 - **Visualisation & Graphiques :** [Recharts](https://recharts.org/) (flux mensuels, répartition circulaire).
 - **Icônes :** [Lucide React](https://lucide.dev/).
-- **Tests :** Node.js Test Runner avec `tsx` (236 tests unitaires automatisés).
+- **Tests :** Node.js Test Runner avec `tsx` (259 tests unitaires automatisés).
 - **Qualité & Lint :** ESLint 9 (Flat Config native) sans avertissement (`pnpm lint`).
 
 ---
@@ -101,7 +101,7 @@ my-app/
 │   ├── budgets/              # BudgetCard, BudgetModal, CategoryManagerModal
 │   ├── debts/                # DebtCard, DebtModal, RepaymentModal
 │   ├── demo/                 # DemoView, DemoActionModal (bac à sable public)
-│   ├── home/                 # BalanceSummary, HomeActions, RecentTransactionsList
+│   ├── home/                 # HomeDashboardView, HomeUtilityHeader, BalanceSummary, HomeActions, HomeContextualSlot, RecentTransactionsList
 │   ├── insights/             # FinancialInsightsCard, InsightsCarousel
 │   ├── layout/               # AppShell (découplage public/privé), BottomNav (4 onglets), HeaderAuth
 │   ├── onboarding/           # OnboardingStepper, OnboardingQuickStart
@@ -194,28 +194,24 @@ my-app/
   - Les pages `/entrant` et `/sortant` préchargent directement les données côté serveur pour un affichage instantané sans latence dès la fin du parcours d'onboarding.
   - Tous les formulaires et modals (`TransactionForm`, `EditTransactionModal`, `RecurringModal`, `BudgetModal`) intègrent un mécanisme d'auto-réparation déclenchant un rafraîchissement si la liste locale est initialement vide.
 
-### 4.2 Tableau de Bord Principal (`/app`)
+### 4.2 Tableau de Bord Principal (`/app`) (v2.18.0)
 
-- **Résumé du Solde & Périodes (v2.8.0 / v2.9.0) :**
-  - **Solde Total Disponible (Patrimoine net) :** Issu du service centralisé `getWalletBalancesForUser`, le solde global affiché en haut de l'accueil correspond rigoureusement à la somme des portefeuilles (soldes déclarés $T_0$ et mouvements postérieurs compris).
-  - **Sélecteur de Période à 4 Vues (v2.9.0) :** Choix dynamique entre **Aujourd'hui**, **Semaine en cours**, **Mois en cours** et **Année en cours**.
-  - **Vue "Semaine en cours" (v2.9.0) :** Calcule les entrées et dépenses du lundi au dimanche (`weekStartsOn: 1`). Borne dynamiquement les requêtes serveur (`min(week.from, year.from)`) pour capturer fidèlement les jours de fin d'année précédente (ex: lundi 29 décembre) lors d'une semaine à cheval sur deux années civiles (C5). La plage textuelle `du DD/MM au DD/MM` est affichée lisiblement sous les cartes.
-  - **Flux net de la période :** Indicateur de synthèse reflétant la différence stricte entre entrées et sorties de la sélection.
-- **Bannière d'Alerte Récurrente :**
-  - Détecte automatiquement les charges du mois qui n'ont pas encore été validées (loyer, abonnements).
-  - Permet de valider (créant la transaction réelle) ou d'ignorer en un clic.
-- **Trilogie Financière & Action Bar 2+1 Mobile-First (v2.13.0 / v2.14.1) :**
-  - **Ligne 1 (50% / 50%) :**
-    - Bouton **ENTRANT** vert émeraude (`#16A34A`, `ArrowDownLeft`) vers `/entrant` pour enregistrer un revenu.
-    - Bouton **SORTANT** rouge corail (`#DC2626`, `ArrowUpRight`) vers `/sortant` pour enregistrer une dépense.
-  - **Ligne 2 (100% pleine largeur) :**
-    - Bouton **VIREMENT INTERNE** bleu signature (`#2563EB`, hover `#1D4ED8`, `ArrowRightLeft`) avec badge « Entre comptes », déclenchant directement la `TransferModal` en surimpression sans rechargement de page.
-  - **Concision visuelle :** Suppression de tous les sous-titres verbeux, divisant l'encombrement vertical par deux (~120px vs ~240px) pour préserver la ligne de flottaison sur mobile.
-  - **Historique déporté :** Le bouton géant `HISTORIQUE` de l'accueil est supprimé car accessible en 1 tap permanent dans la `BottomNav`.
-- **Dernières Opérations Cliquables (v2.9.0) :**
-  - Composant unique compact `TransactionListItem` : bouton interactif pleine largeur avec icône de type (`ArrowDownLeft`, `ArrowUpRight`, `ArrowRightLeft`), pastille de catégorie, date/heure et montant.
-  - Les virements internes (`TRANSFER`) sont affichés avec une stricte neutralité comptable (sans signe négatif indu et en teinte neutre, C4).
-  - Un clic ouvre la modale complète `TransactionDetailsModal`.
+Architecture mobile-first en **5 zones fluides** conçue pour afficher les dernières opérations dès l'ouverture sans surcharge chromatique :
+
+- **Zone 1 — Header Utilitaire (`HomeUtilityHeader`, ~48px) :**
+  - Monogramme compact `G` + `Gest Tracker` à gauche.
+  - Pilule de sélection de période à 4 vues (**Aujourd'hui**, **Semaine**, mois courant ex. `Déc. 2026`, **Année**), conservant le calcul calendaire lundi-dimanche (`weekStartsOn: 1`) et la gestion des semaines à cheval sur deux années (C5).
+  - **Mode Confidentialité (`usePrivacyMode`) :** Bouton `Eye` / `EyeOff` masquant instantanément tous les montants FCFA à l'écran (`•••••• FCFA` / `•••• F`), mémorisé localement par appareil.
+  - **Cloche d'échéances (`Bell`) :** Badge numérique temps réel reflétant uniquement les échéances récurrentes échues ou proches (`J <= 7` sur `Africa/Abidjan`), focalisant le slot d'action ou redirigeant vers `/recurrences`.
+- **Zone 2 — Carte « Hero » Financière Unifiée 4-en-1 (`BalanceSummary`) :**
+  - Regroupe dans une unique carte néobrutaliste le **Solde Total Disponible** (`OdometerCounter` + lien `Comptes` vers `/portefeuilles`), le **badge pilule de flux net** de la période et un pied de carte minimaliste en 2 colonnes sobres (**Entrées** en vert / **Sorties** en rouge, sans aplats saturés).
+- **Zone 3 — Actions Rapides Compactes (`HomeActions`, `grid-cols-4`) :**
+  - Rangée horizontale de 4 icônes tactiles Lucide React avec feedback `useLinkStatus` : **Entrée** (`/entrant`), **Sortie** (`/sortant`), **Virement** (ouverture directe de `TransferModal` sans rechargement) et **Récurrents** (`/recurrences`, pastille ambre si échéance proche).
+- **Zone 4 — Slot Contextuel Unique (`HomeContextualSlot`) :**
+  - **Priorité haute (Échéance échue ou proche `J <= 7`) :** Carte compacte ambre avec libellé temporel (`En retard`, `Échéance aujourd'hui`, `Échéance demain`, `Dans N jours`), validation 1 clic (`processRecurringRuleAction`), action `Ignorer ce mois` et pagination/swipe `1/N`.
+  - **Priorité secondaire (Aucune échéance urgente) :** Conseil financier prioritaire avec bouton de fermeture discret (`X`) mémorisé pour la session.
+- **Zone 5 — Dernières Opérations Compactes (`RecentTransactionsList`) :**
+  - Affiche les **3 dernières transactions** dans un conteneur unifié à séparateurs fins (`TransactionListItem` variante `compact`, tout en préservant la variante `card` dans `/historique`), respectant le mode confidentialité et la neutralité des virements internes (`TRANSFER`), avec ouverture de `TransactionDetailsModal` au tap.
 
 ### 4.3 Bilan & Conseils Financiers (Moteur d'Insights & Carrousel)
 

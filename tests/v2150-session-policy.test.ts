@@ -140,4 +140,22 @@ test('Politique de Session & Se Souvenir de Moi (Sprint 2.15.0)', async (t) => {
     const hijackedDecoded = await decodeAndVerifySession(hijackedToken);
     assert.strictEqual(hijackedDecoded, null, 'Un jeton au payload falsifié doit retourner null');
   });
+
+  await t.test('Compatibilité Edge Runtime et prévention de la boucle ?reason=expired', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const rootDir = path.resolve(__dirname, '..');
+
+    const policySource = fs.readFileSync(path.join(rootDir, 'lib', 'session-policy.ts'), 'utf8');
+    assert.strictEqual(
+      policySource.includes('Buffer.from'),
+      false,
+      'lib/session-policy.ts ne doit pas dépendre de Node Buffer (Edge Middleware)'
+    );
+
+    const middlewareSource = fs.readFileSync(path.join(rootDir, 'middleware.ts'), 'utf8');
+    assert.match(middlewareSource, /clearSessionCookies/);
+    assert.match(middlewareSource, /startsWith\('sb-'\)/);
+    assert.match(middlewareSource, /searchParams\.delete\('reason'\)/);
+  });
 });

@@ -8,6 +8,19 @@ import {
   decodeAndVerifySession,
 } from '@/lib/session-policy';
 
+/**
+ * Supprime le cookie de politique de session et les cookies Supabase Auth
+ * afin d'éviter toute boucle de redirection /login?reason=... <-> /app.
+ */
+function clearSessionCookies(request: NextRequest, response: NextResponse) {
+  response.cookies.delete(SESSION_COOKIE_NAME);
+  for (const cookie of request.cookies.getAll()) {
+    if (cookie.name.startsWith('sb-')) {
+      response.cookies.delete(cookie.name);
+    }
+  }
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
@@ -65,63 +78,73 @@ export async function middleware(request: NextRequest) {
     } else {
       const session = await decodeAndVerifySession(sessionCookie.value);
 
-      if (!session) {
-        // Signature altérée ou cookie corrompu
-        const url = request.nextUrl.clone();
-        url.pathname = '/login';
-        url.searchParams.set('reason', 'expired');
-        const redirectResponse = NextResponse.redirect(url);
-        redirectResponse.cookies.delete(SESSION_COOKIE_NAME);
-        return redirectResponse;
-      }
-
-      const evaluation = evaluateSessionPolicy(session);
-
-      if (evaluation === 'EXPIRED_IDLE') {
-        const url = request.nextUrl.clone();
-        url.pathname = '/login';
-        url.searchParams.set('reason', 'idle');
-        const redirectResponse = NextResponse.redirect(url);
-        redirectResponse.cookies.delete(SESSION_COOKIE_NAME);
-        return redirectResponse;
-      }
-
-      if (evaluation === 'EXPIRED_MAX_AGE') {
-        const url = request.nextUrl.clone();
-        url.pathname = '/login';
-        url.searchParams.set('reason', 'expired');
-        const redirectResponse = NextResponse.redirect(url);
-        redirectResponse.cookies.delete(SESSION_COOKIE_NAME);
-        return redirectResponse;
-      }
-
-      if (evaluation === 'VALID_REFRESH') {
+      if (!session || session.userId !== user.id) {
+        // Cookie obsolète (ex: changement d'environnement / rotation de clé ou de compte)
+        // alors que la session Supabase Auth est cryptographiquement valide : ré-émission propre.
         const now = Date.now();
-        const updatedToken = await encodeSignedSession({
-          ...session,
+        const refreshedToken = await encodeSignedSession({
+          userId: user.id,
+          remember: false,
+          issuedAt: now,
           lastActivityAt: now,
         });
-        const isProduction = process.env.NODE_ENV === 'production';
+        supabaseResponse.cookies.set(SESSION_COOKIE_NAME, refreshedToken, {
+          httpOnly: true,
+          secure: process.env.NODE_ENV === 'production',
+          sameSite: 'lax',
+          path: '/',
+        });
+      } else {
+        const evaluation = evaluateSessionPolicy(session);
 
-        if (session.remember) {
-          const remainingSeconds = Math.max(
-            0,
-            Math.floor((session.issuedAt + REMEMBER_ME_MAX_AGE_MS - now) / 1000)
-          );
-          supabaseResponse.cookies.set(SESSION_COOKIE_NAME, updatedToken, {
-            httpOnly: true,
-            secure: isProduction,
-            sameSite: 'lax',
-            path: '/',
-            maxAge: remainingSeconds,
+        if (evaluation === 'EXPIRED_IDLE') {
+          const url = request.nextUrl.clone();
+          url.pathname = '/login';
+          url.search = '';
+          url.searchParams.set('reason', 'idle');
+          const redirectResponse = NextResponse.redirect(url);
+          clearSessionCookies(request, redirectResponse);
+          return redirectResponse;
+        }
+
+        if (evaluation === 'EXPIRED_MAX_AGE') {
+          const url = request.nextUrl.clone();
+          url.pathname = '/login';
+          url.search = '';
+          url.searchParams.set('reason', 'expired');
+          const redirectResponse = NextResponse.redirect(url);
+          clearSessionCookies(request, redirectResponse);
+          return redirectResponse;
+        }
+
+        if (evaluation === 'VALID_REFRESH') {
+          const now = Date.now();
+          const updatedToken = await encodeSignedSession({
+            ...session,
+            lastActivityAt: now,
           });
-        } else {
-          supabaseResponse.cookies.set(SESSION_COOKIE_NAME, updatedToken, {
-            httpOnly: true,
-            secure: isProduction,
-            sameSite: 'lax',
-            path: '/',
-          });
+          const isProduction = process.env.NODE_ENV === 'production';
+
+          if (session.remember) {
+            const remainingSeconds = Math.max(
+              0,
+              Math.floor((session.issuedAt + REMEMBER_ME_MAX_AGE_MS - now) / 1000)
+            );
+            supabaseResponse.cookies.set(SESSION_COOKIE_NAME, updatedToken, {
+              httpOnly: true,
+              secure: isProduction,
+              sameSite: 'lax',
+              path: '/',
+              maxAge: remainingSeconds,
+            });
+          } else {
+            supabaseResponse.cookies.set(SESSION_COOKIE_NAME, updatedToken, {
+              httpOnly: true,
+              secure: isProduction,
+              sameSite: 'lax',
+              path: '/',
+            });
+          }
         }
       }
     }
@@ -137,6 +160,7 @@ export async function middleware(request: NextRequest) {
   ) {
     const url = request.nextUrl.clone();
     url.pathname = '/app';
+    url.searchParams.delete('reason');
     return NextResponse.redirect(url);
   }
 

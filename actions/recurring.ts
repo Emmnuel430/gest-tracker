@@ -7,7 +7,13 @@ import { getAuthenticatedUser } from '@/lib/auth';
 import { RecurringRuleSchema } from '@/lib/validations';
 import { ActionResponse } from '@/types/transaction';
 import { getErrorMessage } from '@/lib/utils';
-import { resolveDueDate, getTodayInTimeZone, formatCurrentMonthISO } from '@/lib/recurring';
+import {
+  resolveDueDate,
+  getTodayInTimeZone,
+  formatCurrentMonthISO,
+  classifyMonthlyRecurringRule,
+  RecurringUrgency,
+} from '@/lib/recurring';
 
 export interface RecurringRuleItem {
   id: string;
@@ -24,6 +30,11 @@ export interface RecurringRuleItem {
   remindersEnabled: boolean;
   lastProcessedMonth?: string | null;
   createdAt: string;
+  dueDateISO?: string;
+  daysUntilDue?: number;
+  urgency?: RecurringUrgency;
+  relativeLabel?: string;
+  isUrgentForHome?: boolean;
 }
 
 function revalidateRecurringPaths() {
@@ -319,7 +330,8 @@ export async function getDueRecurringRulesAction(): Promise<ActionResponse<Recur
   try {
     const user = await getAuthenticatedUser();
 
-    const currentMonthStr = formatCurrentMonthISO();
+    const today = getTodayInTimeZone();
+    const currentMonthStr = formatCurrentMonthISO(today);
 
     // Sécurité défensive : si le modèle prisma n'est pas encore instancié
     if (!prisma?.recurringRule?.findMany) {
@@ -341,22 +353,30 @@ export async function getDueRecurringRulesAction(): Promise<ActionResponse<Recur
 
     return {
       success: true,
-      data: dueRules.map((r) => ({
-        id: r.id,
-        type: r.type,
-        amount: Number(r.amount),
-        category: r.category,
-        categoryId: r.categoryId,
-        payment: r.payment,
-        walletId: r.walletId,
-        dayOfMonth: r.dayOfMonth,
-        frequency: r.frequency,
-        note: r.note,
-        isActive: r.isActive,
-        remindersEnabled: r.remindersEnabled,
-        lastProcessedMonth: r.lastProcessedMonth,
-        createdAt: r.createdAt.toISOString(),
-      })),
+      data: dueRules.map((r) => {
+        const classified = classifyMonthlyRecurringRule(r.dayOfMonth, today);
+        return {
+          id: r.id,
+          type: r.type,
+          amount: Number(r.amount),
+          category: r.category,
+          categoryId: r.categoryId,
+          payment: r.payment,
+          walletId: r.walletId,
+          dayOfMonth: r.dayOfMonth,
+          frequency: r.frequency,
+          note: r.note,
+          isActive: r.isActive,
+          remindersEnabled: r.remindersEnabled,
+          lastProcessedMonth: r.lastProcessedMonth,
+          createdAt: r.createdAt.toISOString(),
+          dueDateISO: classified.dueDateISO,
+          daysUntilDue: classified.daysUntilDue,
+          urgency: classified.urgency,
+          relativeLabel: classified.relativeLabel,
+          isUrgentForHome: classified.isUrgentForHome,
+        };
+      }),
     };
   } catch (error: unknown) {
     console.error('Erreur getDueRecurringRulesAction :', error);

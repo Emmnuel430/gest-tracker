@@ -28,9 +28,13 @@ export function SessionTimeoutWatcher() {
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         if (data.error === 'EXPIRED_IDLE') {
+          await signOutAction();
           router.push('/login?reason=idle');
+          router.refresh();
         } else if (data.error === 'EXPIRED_MAX_AGE') {
+          await signOutAction();
           router.push('/login?reason=expired');
+          router.refresh();
         }
       }
     } catch {

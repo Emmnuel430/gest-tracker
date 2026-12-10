@@ -1,22 +1,19 @@
-"use client";
+'use client';
 
-import React, { useState, useMemo } from "react";
-import Link from "next/link";
+import React, { useMemo } from 'react';
+import Link from 'next/link';
+import { ArrowDownLeft, ArrowUpRight, ChevronRight } from 'lucide-react';
+import { format } from 'date-fns';
+import { formatCurrency } from '@/constants/config';
+import { FinancialSummary } from '@/types/statistics';
+import { getDateRangeForPeriod } from '@/lib/dates';
+import { InfoTooltip } from '@/components/ui/InfoTooltip';
+import { OdometerCounter } from '@/components/ui/OdometerCounter';
+import { HomePeriod } from '@/components/home/HomeUtilityHeader';
 import {
-  ArrowDownLeft,
-  ArrowUpRight,
-  Wallet,
-  ChevronDown,
-  ArrowRight,
-} from "lucide-react";
-import { format } from "date-fns";
-import { formatCurrency } from "@/constants/config";
-import { FinancialSummary } from "@/types/statistics";
-import { getDateRangeForPeriod } from "@/lib/dates";
-import { InfoTooltip } from "@/components/ui/InfoTooltip";
-import { OdometerCounter } from "@/components/ui/OdometerCounter";
-
-type HomePeriod = "today" | "week" | "month" | "year";
+  MASKED_AMOUNT_PLACEHOLDER,
+  MASKED_COMPACT_PLACEHOLDER,
+} from '@/lib/hooks/usePrivacyMode';
 
 interface BalanceSummaryProps {
   globalBalance: number;
@@ -26,153 +23,144 @@ interface BalanceSummaryProps {
     month: FinancialSummary;
     year: FinancialSummary;
   };
+  selectedPeriod?: HomePeriod;
+  isAmountHidden?: boolean;
+}
+
+function formatCompactCFA(amount: number): string {
+  const formatted = new Intl.NumberFormat('fr-FR', {
+    maximumFractionDigits: 0,
+  }).format(Math.round(amount));
+  return `${formatted} F`;
 }
 
 export function BalanceSummary({
   globalBalance,
   summaries,
+  selectedPeriod = 'month',
+  isAmountHidden = false,
 }: BalanceSummaryProps) {
-  const [selectedPeriod, setSelectedPeriod] = useState<HomePeriod>("month");
-
   const currentSummary = summaries[selectedPeriod] || summaries.month;
   const isPositiveGlobalBalance = globalBalance >= 0;
-
-  const weekRangeLabel = useMemo(() => {
-    const range = getDateRangeForPeriod("week");
-    return `du ${format(range.from, "dd/MM")} au ${format(range.to, "dd/MM")}`;
-  }, []);
-
-  const periodLabels: Record<HomePeriod, string> = {
-    today: "Aujourd'hui",
-    week: "Semaine en cours",
-    month: "Mois en cours",
-    year: "Année en cours",
-  };
-
   const isNetPositive = currentSummary.balance >= 0;
 
+  const weekRangeLabel = useMemo(() => {
+    const range = getDateRangeForPeriod('week');
+    return `du ${format(range.from, 'dd/MM')} au ${format(range.to, 'dd/MM')}`;
+  }, []);
+
   return (
-    <div className="w-full space-y-3.5">
-      {/* 1. Carte Principale du Solde Total Disponible (Section 11) */}
-      <div className="bg-white dark:bg-[#1E293B] border-3 border-[#111827] dark:border-[#334155] rounded-2xl p-5 sm:p-6 shadow-[5px_5px_0px_0px_#111827] dark:shadow-[5px_5px_0px_0px_#000000] relative transition-colors">
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-xs font-black uppercase tracking-widest text-neutral-600 dark:text-neutral-400 flex items-center gap-1.5">
-            <Wallet className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA]" />
-            <span>Solde Total Disponible</span>
-            <InfoTooltip
-              title="Solde Total Disponible"
-              content="Trésorerie consolidée de l'ensemble de vos portefeuilles (actifs, archivés et historique)."
-            />
+    <section
+      aria-label="Synthèse financière"
+      className="w-full bg-white dark:bg-[#1E293B] border-2 border-[#111827] dark:border-[#475569] rounded-2xl p-4 sm:p-5 shadow-[5px_5px_0px_0px_#111827] dark:shadow-[5px_5px_0px_0px_#000000] transition-colors"
+    >
+      {/* Ligne 1 : Label + Infobulle à gauche, lien Comptes néobrutaliste à droite */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="text-[11px] font-black uppercase tracking-wider text-neutral-600 dark:text-slate-400 truncate">
+            Solde total disponible
           </span>
-
-          {/* Sélecteur de Période (Section 10.1) */}
-          <div className="relative inline-flex items-center">
-            <span className="text-[11px] font-black uppercase text-neutral-500 dark:text-neutral-400 mr-1.5 hidden sm:inline">
-              Vue :
-            </span>
-            <div className="relative">
-              <select
-                value={selectedPeriod}
-                onChange={(e) =>
-                  setSelectedPeriod(e.target.value as HomePeriod)
-                }
-                className="appearance-none bg-[#DBEAFE] dark:bg-[#1E3A8A] text-[#111827] dark:text-white font-black text-xs uppercase pl-2.5 pr-7 py-1 border-2 border-[#111827] dark:border-[#334155] rounded-lg shadow-[2px_2px_0px_0px_#111827] dark:shadow-[2px_2px_0px_0px_#000000] cursor-pointer focus:outline-none"
-              >
-                <option value="today">Aujourd'hui</option>
-                <option value="week">Semaine en cours</option>
-                <option value="month">Mois en cours</option>
-                <option value="year">Année en cours</option>
-              </select>
-              <ChevronDown className="w-3.5 h-3.5 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none stroke-3 text-[#111827] dark:text-white" />
-            </div>
-          </div>
+          <InfoTooltip
+            title="Solde total disponible"
+            content="Trésorerie consolidée de l'ensemble de vos portefeuilles (actifs, archivés et historique)."
+          />
         </div>
 
-        {/* Montant du Solde Global & Lien vers Portefeuilles */}
-        <div className="flex items-baseline justify-between gap-2 flex-wrap">
-          <h2
-            className={`text-3xl sm:text-4xl font-black tracking-tight ${
-              isPositiveGlobalBalance
-                ? "text-[#111827] dark:text-[#F8FAFC]"
-                : "text-[#DC2626]"
-            }`}
-          >
-            <OdometerCounter value={globalBalance} formatFn={formatCurrency} />
-          </h2>
-          <Link
-            href="/portefeuilles"
-            className="text-[11px] font-bold text-neutral-500 dark:text-neutral-400 hover:text-[#2563EB] dark:hover:text-[#60A5FA] flex items-center gap-1 transition-colors"
-          >
-            <span>Répartition comptes</span>
-            <ArrowRight className="w-3.5 h-3.5 stroke-2.5" />
-          </Link>
-        </div>
+        <Link
+          href="/portefeuilles"
+          aria-label="Voir la répartition de mes comptes"
+          className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-lg border-2 border-[#111827] dark:border-[#475569] bg-neutral-50 dark:bg-[#0F172A] shadow-[2px_2px_0px_0px_#111827] dark:shadow-[2px_2px_0px_0px_#000000] text-[11px] font-black uppercase text-[#111827] dark:text-[#F8FAFC] hover:bg-[#DBEAFE] dark:hover:bg-[#1E3A8A] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all shrink-0"
+        >
+          <span>Comptes</span>
+          <ChevronRight className="w-3.5 h-3.5 stroke-[2.5]" />
+        </Link>
       </div>
 
-      {/* 2. Cartes Miniatures : Entrées et Sorties de la période sélectionnée */}
-      <div className="grid grid-cols-2 gap-3 sm:gap-3.5">
-        {/* Entrées de la période */}
-        <div className="bg-[#F0FDF4] dark:bg-[#062413] border-2 border-[#111827] dark:border-[#334155] rounded-xl p-3.5 sm:p-4 shadow-[3px_3px_0px_0px_#111827] dark:shadow-[3px_3px_0px_0px_#000000] transition-colors">
-          <div className="flex items-center justify-between text-xs font-black uppercase text-[#111827] dark:text-white mb-1.5">
-            <div className="flex items-center gap-1.5">
-              <div className="w-5 h-5 bg-[#16A34A] border border-[#111827] dark:border-white rounded-md flex items-center justify-center">
-                <ArrowDownLeft className="w-3.5 h-3.5 text-white stroke-3" />
-              </div>
-              <span>Entrées</span>
-            </div>
-            <span className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 hidden sm:inline">
-              (
-              {selectedPeriod === "week"
-                ? weekRangeLabel
-                : periodLabels[selectedPeriod]}
-              )
-            </span>
-          </div>
-          <p className="text-lg sm:text-xl font-black text-[#16A34A] truncate">
-            <OdometerCounter value={currentSummary.totalIncome} prefix="+" formatFn={formatCurrency} />
-          </p>
-        </div>
-
-        {/* Sorties de la période */}
-        <div className="bg-[#FEF2F2] dark:bg-[#2C0B0E] border-2 border-[#111827] dark:border-[#334155] rounded-xl p-3.5 sm:p-4 shadow-[3px_3px_0px_0px_#111827] dark:shadow-[3px_3px_0px_0px_#000000] transition-colors">
-          <div className="flex items-center justify-between text-xs font-black uppercase text-[#111827] dark:text-white mb-1.5">
-            <div className="flex items-center gap-1.5">
-              <div className="w-5 h-5 bg-[#DC2626] border border-[#111827] dark:border-white rounded-md flex items-center justify-center">
-                <ArrowUpRight className="w-3.5 h-3.5 text-white stroke-3" />
-              </div>
-              <span>Sorties</span>
-            </div>
-            <span className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 hidden sm:inline">
-              (
-              {selectedPeriod === "week"
-                ? weekRangeLabel
-                : periodLabels[selectedPeriod]}
-              )
-            </span>
-          </div>
-          <p className="text-lg sm:text-xl font-black text-[#DC2626] truncate">
-            <OdometerCounter value={currentSummary.totalExpense} prefix="-" formatFn={formatCurrency} />
-          </p>
-        </div>
-      </div>
-
-      {/* 3. Synthèse du flux net de la période */}
-      <div className="w-full text-center text-[11px] font-bold py-1.5 px-3 rounded-xl border-2 border-[#111827] dark:border-[#334155] bg-white dark:bg-[#1E293B] shadow-[2px_2px_0px_0px_#111827] dark:shadow-[2px_2px_0px_0px_#000000] flex items-center justify-between">
-        <span className="text-neutral-600 dark:text-neutral-400 uppercase text-[10px] font-black">
-          Flux net (
-          {selectedPeriod === "week"
-            ? weekRangeLabel
-            : periodLabels[selectedPeriod].toLowerCase()}
-          )
-        </span>
-        <span
-          className={`font-black text-xs ${
-            isNetPositive ? "text-[#16A34A]" : "text-[#DC2626]"
+      {/* Ligne 2 : Montant principal + badge néobrutaliste du flux net */}
+      <div className="mt-2.5 flex items-baseline flex-wrap gap-x-2.5 gap-y-1.5">
+        <h1
+          className={`text-2xl sm:text-3xl font-black tracking-tight tabular-nums ${
+            isPositiveGlobalBalance
+              ? 'text-[#111827] dark:text-[#F8FAFC]'
+              : 'text-[#DC2626] dark:text-[#F87171]'
           }`}
         >
-          <OdometerCounter value={currentSummary.balance} formatFn={(v) => `${v >= 0 ? "+" : ""}${formatCurrency(v)}`} />
+          {isAmountHidden ? (
+            <span aria-label="Montant masqué">{MASKED_AMOUNT_PLACEHOLDER}</span>
+          ) : (
+            <OdometerCounter value={globalBalance} formatFn={formatCurrency} />
+          )}
+        </h1>
+
+        <span
+          className={`inline-flex items-center px-2 py-0.5 rounded-lg border-2 border-[#111827] dark:border-[#475569] text-[11px] font-black tabular-nums shadow-[2px_2px_0px_0px_#111827] dark:shadow-[2px_2px_0px_0px_#000000] ${
+            isNetPositive
+              ? 'bg-[#DCFCE7] dark:bg-[#064E3B] text-[#15803D] dark:text-[#4ADE80]'
+              : 'bg-[#FEE2E2] dark:bg-[#7F1D1D] text-[#B91C1C] dark:text-[#F87171]'
+          }`}
+          title="Flux net de la période sélectionnée (Entrées - Sorties)"
+        >
+          {isAmountHidden ? (
+            MASKED_COMPACT_PLACEHOLDER
+          ) : (
+            <OdometerCounter
+              value={currentSummary.balance}
+              formatFn={(v) => `${v >= 0 ? '+' : ''}${formatCompactCFA(v)}`}
+            />
+          )}
         </span>
       </div>
-    </div>
+
+      {selectedPeriod === 'week' && (
+        <p className="text-[11px] font-bold text-neutral-500 dark:text-slate-400 mt-1">
+          Semaine {weekRangeLabel}
+        </p>
+      )}
+
+      {/* Ligne 3 : Pied de carte 2 colonnes minimalistes (Entrées / Sorties) */}
+      <div className="mt-3.5 pt-3 border-t-2 border-[#111827]/15 dark:border-slate-700 grid grid-cols-2 gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1 text-[11px] font-black uppercase tracking-wide text-neutral-500 dark:text-slate-400">
+            <ArrowDownLeft
+              aria-hidden="true"
+              className="w-3.5 h-3.5 text-[#16A34A] dark:text-[#4ADE80] stroke-[2.75] shrink-0"
+            />
+            <span>Entrées</span>
+          </div>
+          <p className="mt-0.5 text-sm sm:text-base font-black text-[#16A34A] dark:text-[#4ADE80] tabular-nums truncate">
+            {isAmountHidden ? (
+              MASKED_COMPACT_PLACEHOLDER
+            ) : (
+              <OdometerCounter
+                value={currentSummary.totalIncome}
+                prefix="+"
+                formatFn={formatCompactCFA}
+              />
+            )}
+          </p>
+        </div>
+
+        <div className="min-w-0 border-l-2 border-[#111827]/15 dark:border-slate-700 pl-3">
+          <div className="flex items-center gap-1 text-[11px] font-black uppercase tracking-wide text-neutral-500 dark:text-slate-400">
+            <ArrowUpRight
+              aria-hidden="true"
+              className="w-3.5 h-3.5 text-[#DC2626] dark:text-[#F87171] stroke-[2.75] shrink-0"
+            />
+            <span>Sorties</span>
+          </div>
+          <p className="mt-0.5 text-sm sm:text-base font-black text-[#DC2626] dark:text-[#F87171] tabular-nums truncate">
+            {isAmountHidden ? (
+              MASKED_COMPACT_PLACEHOLDER
+            ) : (
+              <OdometerCounter
+                value={currentSummary.totalExpense}
+                prefix="-"
+                formatFn={formatCompactCFA}
+              />
+            )}
+          </p>
+        </div>
+      </div>
+    </section>
   );
 }
