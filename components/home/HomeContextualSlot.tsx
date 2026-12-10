@@ -6,8 +6,6 @@ import {
   Repeat,
   Check,
   X,
-  ChevronLeft,
-  ChevronRight,
   AlertCircle,
   AlertTriangle,
   TrendingUp,
@@ -50,7 +48,7 @@ export function HomeContextualSlot({
   const [isPaused, setIsPaused] = useState(false);
   const [dismissedInsightIds, setDismissedInsightIds] = useState<string[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [touchStartX, setTouchStartX] = useState<number | null>(null);
+  const [touchStart, setTouchStart] = useState<{ x: number; y: number } | null>(null);
   const [isPending, startTransition] = useTransition();
 
   const storageKey = `gt_dismissed_insights_${currentMonth}`;
@@ -135,16 +133,29 @@ export function HomeContextualSlot({
 
   const handleTouchStart = (e: React.TouchEvent) => {
     if (e.touches.length === 1) {
-      setTouchStartX(e.touches[0].clientX);
+      setIsPaused(true);
+      setTouchStart({ x: e.touches[0].clientX, y: e.touches[0].clientY });
     }
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
-    if (touchStartX === null || activeCount <= 1) return;
-    const deltaX = touchStartX - e.changedTouches[0].clientX;
-    if (deltaX > 40) handleNext();
-    else if (deltaX < -40) handlePrev();
-    setTouchStartX(null);
+    setIsPaused(false);
+    if (touchStart === null || activeCount <= 1) {
+      setTouchStart(null);
+      return;
+    }
+    const deltaX = touchStart.x - e.changedTouches[0].clientX;
+    const deltaY = touchStart.y - e.changedTouches[0].clientY;
+    if (Math.abs(deltaX) > 35 && Math.abs(deltaX) > Math.abs(deltaY)) {
+      if (deltaX > 0) handleNext();
+      else handlePrev();
+    }
+    setTouchStart(null);
+  };
+
+  const handleTouchCancel = () => {
+    setIsPaused(false);
+    setTouchStart(null);
   };
 
   // CAS 1 — Priorité haute : Carrousel d'échéances récurrentes urgentes/proches (J <= 7)
@@ -178,7 +189,8 @@ export function HomeContextualSlot({
         onBlur={() => setIsPaused(false)}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
-        className="w-full rounded-2xl border-2 border-[#111827] dark:border-[#F59E0B] bg-[#FFFBEB] dark:bg-[#1E293B] p-3.5 shadow-[4px_4px_0px_0px_#111827] dark:shadow-[4px_4px_0px_0px_#000000] transition-colors"
+        onTouchCancel={handleTouchCancel}
+        className="w-full rounded-2xl border-2 border-[#111827] dark:border-[#F59E0B] bg-[#FFFBEB] dark:bg-[#1E293B] p-3.5 shadow-[4px_4px_0px_0px_#111827] dark:shadow-[4px_4px_0px_0px_#000000] transition-colors touch-pan-y select-none"
       >
         {/* Piste glissante du carrousel */}
         <div className="overflow-hidden">
@@ -280,45 +292,22 @@ export function HomeContextualSlot({
           </button>
 
           {urgentRules.length > 1 && (
-            <div className="flex items-center gap-2">
-              <div className="flex items-center gap-1" role="tablist" aria-label="Sélection d'échéance">
-                {urgentRules.map((r, idx) => (
-                  <button
-                    key={r.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={safeRuleIndex === idx}
-                    aria-label={`Aller à l'échéance ${idx + 1}`}
-                    onClick={() => setRuleIndex(idx)}
-                    className={`h-2 rounded-full border border-[#111827] dark:border-slate-400 transition-all cursor-pointer ${
-                      safeRuleIndex === idx
-                        ? 'w-5 bg-[#111827] dark:bg-[#FFE600]'
-                        : 'w-2 bg-amber-300 dark:bg-slate-600'
-                    }`}
-                  />
-                ))}
-              </div>
-              <span className="text-[10px] font-black text-[#111827] dark:text-slate-200 tabular-nums">
-                {safeRuleIndex + 1}/{urgentRules.length}
-              </span>
-              <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1.5" role="tablist" aria-label="Sélection d'échéance">
+              {urgentRules.map((r, idx) => (
                 <button
+                  key={r.id}
                   type="button"
-                  onClick={handlePrev}
-                  aria-label="Échéance précédente"
-                  className="w-6 h-6 rounded-lg border-2 border-[#111827] dark:border-slate-500 bg-white dark:bg-[#0F172A] text-[#111827] dark:text-white shadow-[1px_1px_0px_0px_#111827] flex items-center justify-center cursor-pointer"
-                >
-                  <ChevronLeft className="w-3.5 h-3.5 stroke-[2.5]" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleNext}
-                  aria-label="Échéance suivante"
-                  className="w-6 h-6 rounded-lg border-2 border-[#111827] dark:border-slate-500 bg-white dark:bg-[#0F172A] text-[#111827] dark:text-white shadow-[1px_1px_0px_0px_#111827] flex items-center justify-center cursor-pointer"
-                >
-                  <ChevronRight className="w-3.5 h-3.5 stroke-[2.5]" />
-                </button>
-              </div>
+                  role="tab"
+                  aria-selected={safeRuleIndex === idx}
+                  aria-label={`Aller à l'échéance ${idx + 1} sur ${urgentRules.length}`}
+                  onClick={() => setRuleIndex(idx)}
+                  className={`h-2.5 rounded-full border-2 border-[#111827] dark:border-slate-400 transition-all cursor-pointer ${
+                    safeRuleIndex === idx
+                      ? 'w-6 bg-[#111827] dark:bg-[#FFE600]'
+                      : 'w-2.5 bg-amber-200 dark:bg-slate-600'
+                  }`}
+                />
+              ))}
             </div>
           )}
         </div>
@@ -359,7 +348,8 @@ export function HomeContextualSlot({
       onBlur={() => setIsPaused(false)}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className="w-full rounded-2xl border-2 border-[#111827] dark:border-[#475569] bg-white dark:bg-[#1E293B] p-3.5 shadow-[4px_4px_0px_0px_#111827] dark:shadow-[4px_4px_0px_0px_#000000] transition-colors"
+      onTouchCancel={handleTouchCancel}
+      className="w-full rounded-2xl border-2 border-[#111827] dark:border-[#475569] bg-white dark:bg-[#1E293B] p-3.5 shadow-[4px_4px_0px_0px_#111827] dark:shadow-[4px_4px_0px_0px_#000000] transition-colors touch-pan-y select-none"
     >
       {/* Piste glissante du carrousel d'insights */}
       <div className="overflow-hidden">
@@ -437,9 +427,9 @@ export function HomeContextualSlot({
         </div>
       </div>
 
-      {/* Contrôles néobrutalistes du carrousel */}
+      {/* Pagination néobrutaliste (pastilles uniquement, swipe tactile actif) */}
       {visibleInsights.length > 1 && (
-        <div className="mt-2.5 pt-2 border-t border-neutral-200 dark:border-slate-700/80 flex items-center justify-between gap-2">
+        <div className="mt-2.5 pt-2 border-t border-neutral-200 dark:border-slate-700/80 flex items-center justify-center">
           <div className="flex items-center gap-1.5" role="tablist" aria-label="Sélection du conseil financier">
             {visibleInsights.map((item, idx) => (
               <button
@@ -447,37 +437,15 @@ export function HomeContextualSlot({
                 type="button"
                 role="tab"
                 aria-selected={safeInsightIndex === idx}
-                aria-label={`Aller au conseil ${idx + 1}`}
+                aria-label={`Aller au conseil ${idx + 1} sur ${visibleInsights.length}`}
                 onClick={() => setInsightIndex(idx)}
-                className={`h-2 rounded-full border border-[#111827] dark:border-slate-400 transition-all cursor-pointer ${
+                className={`h-2.5 rounded-full border-2 border-[#111827] dark:border-slate-400 transition-all cursor-pointer ${
                   safeInsightIndex === idx
                     ? 'w-6 bg-[#FFE600]'
-                    : 'w-2 bg-neutral-300 dark:bg-slate-600 hover:bg-neutral-400'
+                    : 'w-2.5 bg-neutral-200 dark:bg-slate-600 hover:bg-neutral-300'
                 }`}
               />
             ))}
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <span className="text-[10px] font-black px-1.5 py-0.5 bg-neutral-100 dark:bg-[#0F172A] text-[#111827] dark:text-[#F8FAFC] border border-[#111827] dark:border-[#475569] rounded tabular-nums">
-              {safeInsightIndex + 1}/{visibleInsights.length}
-            </span>
-            <button
-              type="button"
-              onClick={handlePrev}
-              aria-label="Conseil précédent"
-              className="w-6 h-6 rounded-lg border-2 border-[#111827] dark:border-[#475569] bg-white dark:bg-[#0F172A] text-[#111827] dark:text-white shadow-[1px_1px_0px_0px_#111827] active:translate-y-0.5 flex items-center justify-center cursor-pointer"
-            >
-              <ChevronLeft className="w-3.5 h-3.5 stroke-[2.5]" />
-            </button>
-            <button
-              type="button"
-              onClick={handleNext}
-              aria-label="Conseil suivant"
-              className="w-6 h-6 rounded-lg border-2 border-[#111827] dark:border-[#475569] bg-white dark:bg-[#0F172A] text-[#111827] dark:text-white shadow-[1px_1px_0px_0px_#111827] active:translate-y-0.5 flex items-center justify-center cursor-pointer"
-            >
-              <ChevronRight className="w-3.5 h-3.5 stroke-[2.5]" />
-            </button>
           </div>
         </div>
       )}
