@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.18.0] - 2026-12-10
+
+### Features
+- **home-redesign** : Refonte densité et hiérarchie du tableau de bord authentifié (`/app`) passant de 7 blocs empilés à 5 zones fluides remontant les dernières opérations au-dessus de la ligne de flottaison mobile (`HOME-01..06`).
+- **home-header** : Nouveau header utilitaire compact `HomeUtilityHeader` (~48px) intégrant la marque `Gest Tracker`, la pilule de sélection de période (4 vues : `Aujourd'hui`, `Semaine`, mois courant, `Année`), le bouton **Mode Confidentialité** (`Eye`/`EyeOff` via `usePrivacyMode` avec persistance locale et masquage des montants FCFA) et la cloche d'échéances récurrentes (`Bell`) avec badge numérique dynamique.
+- **home-hero** : Refonte de `BalanceSummary` en **Carte Hero 4-en-1** unifiée regroupant le Solde Total Disponible (`OdometerCounter` + lien `Comptes`), le badge pilule de flux net et un pied de carte minimaliste en 2 colonnes sobres (`Entrées` / `Sorties`) sans aplats saturés.
+- **home-actions** : Refonte de `HomeActions` en rangée horizontale compacte de **4 actions rapides** (`grid-cols-4`) : **Entrée** (`/entrant`), **Sortie** (`/sortant`), **Virement** (`TransferModal`) et **Récurrents** (`/recurrences` avec pastille si échéance proche), utilisant exclusivement des icônes Lucide React et `useLinkStatus`.
+- **home-slot** : Création du **Slot Contextuel Unique** (`HomeContextualSlot`) évitant tout empilement : priorité haute aux échéances récurrentes échues ou proches (`J <= 7`, calculées via `classifyMonthlyRecurringRule` sur `Africa/Abidjan` avec validation 1 clic, bouton `Ignorer` et pagination/swipe `1/N`), puis repli sur les conseils financiers fermables (`X`).
+- **home-recents** : Affichage compact des **3 dernières opérations** (`variant="compact"` sur `TransactionListItem`, conservant `variant="card"` par défaut sur `/historique`) avec prise en charge du masquage des montants et ouverture de `TransactionDetailsModal`.
+- **navigation** : Polissage visuel de `BottomNav` (onglets inactifs fondus sur la barre unie, cartouche néobrutaliste réservé à l'onglet actif) et alignement du squelette `app/app/loading.tsx` sur les 5 nouvelles zones (`CLS = 0`).
+
+### Tests
+- **tests** : Nouvelle suite automatisée (`tests/v2180-home-redesign.test.ts`) couvrant la qualification temporelle des échéances (retards, jour J, lendemain, `<= 7j`, `> 7j`, 28/29 février), le masquage de confidentialité, le contrat des 5 zones et le contrôle Zéro Emoji / Zéro Glyphe Unicode, portant la suite globale à 259 tests réussis à 100 %.
+
+---
+
 ## [2.17.0] - 2026-11-03
 
 ### Features
