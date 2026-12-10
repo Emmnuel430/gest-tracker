@@ -37,9 +37,10 @@ export const FilterSchema = z.object({
 
 export const HistoryFiltersSchema = z.object({
   period: z.enum(['today', 'day', 'week', 'month', 'year', 'all', 'custom'] as const).default('month'),
-  type: z.enum(['all', 'INCOME', 'EXPENSE'] as const).default('all'),
+  type: z.enum(['all', 'INCOME', 'EXPENSE', 'TRANSFER'] as const).default('all'),
   category: z.string().default('all'),
   payment: z.string().default('all'),
+  search: z.string().trim().max(100).optional().default(''),
   startDate: z.string().optional(),
   endDate: z.string().optional(),
   tab: z.enum(['list', 'analytics', 'comparison'] as const).default('list'),

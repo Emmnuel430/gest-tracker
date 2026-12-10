@@ -17,6 +17,7 @@ export default async function HistoriquePage({ searchParams }: HistoriquePagePro
   const rawType = typeof resolvedParams.type === 'string' ? resolvedParams.type : 'all';
   const rawCategory = typeof resolvedParams.category === 'string' ? resolvedParams.category : 'all';
   const rawPayment = typeof resolvedParams.payment === 'string' ? resolvedParams.payment : 'all';
+  const rawSearch = typeof resolvedParams.q === 'string' ? resolvedParams.q : '';
   const rawTab = typeof resolvedParams.tab === 'string' ? resolvedParams.tab : 'list';
   const rawStart = typeof resolvedParams.start === 'string' ? resolvedParams.start : undefined;
   const rawEnd = typeof resolvedParams.end === 'string' ? resolvedParams.end : undefined;
@@ -26,6 +27,7 @@ export default async function HistoriquePage({ searchParams }: HistoriquePagePro
     type: rawType,
     category: rawCategory,
     payment: rawPayment,
+    search: rawSearch,
     tab: rawTab,
     startDate: rawStart,
     endDate: rawEnd,
@@ -38,6 +40,7 @@ export default async function HistoriquePage({ searchParams }: HistoriquePagePro
         type: 'all' as const,
         category: 'all',
         payment: 'all',
+        search: '',
         tab: 'list' as const,
       };
 
