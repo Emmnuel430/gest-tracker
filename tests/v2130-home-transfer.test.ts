@@ -3,29 +3,31 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-describe('Version 2.13.0 — Trilogie Financière sur Accueil & Action Bar 2+1', () => {
+describe('Version 2.13.0 (évolué en 2.18.0) — Trilogie Financière sur Accueil & Barre d’actions rapides', () => {
   const rootDir = path.resolve(__dirname, '..');
 
-  test('HomeActions : Présence des 3 boutons de la Trilogie Financière (Entrant, Sortant, Virement)', () => {
+  test('HomeActions : Présence des actions financières rapides (Entrée, Sortie, Virement, Récurrents)', () => {
     const homeActionsPath = path.join(rootDir, 'components', 'home', 'HomeActions.tsx');
     const content = fs.readFileSync(homeActionsPath, 'utf8');
 
-    // 1. Entrant
+    // 1. Entrée
     assert.match(content, /href=['"]\/entrant['"]/);
-    assert.match(content, /ENTRANT/);
-    assert.match(content, /ArrowDownLeft/);
+    assert.match(content, /Entrée/);
 
-    // 2. Sortant
+    // 2. Sortie
     assert.match(content, /href=['"]\/sortant['"]/);
-    assert.match(content, /SORTANT/);
-    assert.match(content, /ArrowUpRight/);
+    assert.match(content, /Sortie/);
 
-    // 3. Virement Interne
-    assert.match(content, /VIREMENT INTERNE/);
+    // 3. Virement Interne (ouverture directe de TransferModal)
+    assert.match(content, /Virement/);
     assert.match(content, /ArrowRightLeft/);
     assert.match(content, /TransferModal/);
 
-    // 4. Suppression absolue de l'ancien bouton redondant HISTORIQUE
+    // 4. Accès direct Récurrents (ajouté en v2.18.0)
+    assert.match(content, /href=['"]\/recurrences['"]/);
+    assert.match(content, /Récurrents/);
+
+    // 5. Suppression absolue de l'ancien bouton redondant HISTORIQUE
     assert.equal(
       content.includes('href="/historique"') || content.includes("href='/historique'"),
       false,
@@ -33,13 +35,11 @@ describe('Version 2.13.0 — Trilogie Financière sur Accueil & Action Bar 2+1',
     );
   });
 
-  test('HomeActions : Disposition compacte 2+1 (grille 2 colonnes + bouton pleine largeur)', () => {
+  test('HomeActions : Disposition horizontale compacte en 4 colonnes sans texte verbeux', () => {
     const homeActionsPath = path.join(rootDir, 'components', 'home', 'HomeActions.tsx');
     const content = fs.readFileSync(homeActionsPath, 'utf8');
 
-    // Vérifie la grille responsive à 2 colonnes
-    assert.match(content, /grid-cols-2/);
-    // Vérifie la concision visuelle (aucun sous-titre verbeux type "Enregistrer une dépense en quelques secondes")
+    assert.match(content, /grid-cols-4/);
     assert.equal(
       content.includes('Enregistrer une dépense en quelques secondes'),
       false,
@@ -56,7 +56,6 @@ describe('Version 2.13.0 — Trilogie Financière sur Accueil & Action Bar 2+1',
     const transferModalPath = path.join(rootDir, 'components', 'wallets', 'TransferModal.tsx');
     const content = fs.readFileSync(transferModalPath, 'utf8');
 
-    // Vérifie la garde sur wallets.length < 2
     assert.match(content, /wallets\.length\s*<\s*2/);
     assert.match(content, /href=['"]\/portefeuilles['"]/);
   });
@@ -69,7 +68,7 @@ describe('Version 2.13.0 — Trilogie Financière sur Accueil & Action Bar 2+1',
     assert.match(content, /handleOpenTransfer/);
   });
 
-  test('Zéro Emoji : Contrôle strict sur tous les fichiers modifiés pour la v2.13.0', () => {
+  test('Zéro Emoji : Contrôle strict sur tous les fichiers de la trilogie financière', () => {
     const filesToCheck = [
       path.join(rootDir, 'components', 'home', 'HomeActions.tsx'),
       path.join(rootDir, 'app', 'page.tsx'),
