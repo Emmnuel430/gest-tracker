@@ -215,7 +215,8 @@ export function HistoryView({
     }
   }, [activeTab, visibility.effectiveActiveTab]);
 
-  // Synchronisation des filtres dans l'URL sans rechargement
+  // Synchronisation des filtres dans l'URL uniquement si l'URL change réellement
+  // (préserve window.history.state pour éviter les re-renders en boucle du routeur Next.js 16)
   useEffect(() => {
     const params = new URLSearchParams();
 
@@ -232,7 +233,10 @@ export function HistoryView({
 
     const queryString = params.toString();
     const newUrl = queryString ? `/historique?${queryString}` : '/historique';
-    window.history.replaceState(null, '', newUrl);
+    const currentUrl = `${window.location.pathname}${window.location.search}`;
+    if (currentUrl !== newUrl) {
+      window.history.replaceState(window.history.state, '', newUrl);
+    }
   }, [period, activeTab, typeFilter, categoryFilter, paymentFilter, debouncedSearch, appliedCustomDates]);
 
   const currentRange = useMemo(() => {
@@ -242,8 +246,25 @@ export function HistoryView({
     return getDateRangeForPeriod(period);
   }, [period, appliedCustomDates]);
 
+  const filterKey = useMemo(
+    () =>
+      JSON.stringify([
+        period,
+        typeFilter,
+        categoryFilter,
+        paymentFilter,
+        debouncedSearch,
+        period === 'custom' ? appliedCustomDates.start : '',
+        period === 'custom' ? appliedCustomDates.end : '',
+      ]),
+    [period, typeFilter, categoryFilter, paymentFilter, debouncedSearch, appliedCustomDates]
+  );
+
+  const requestIdRef = useRef<number>(0);
+
   // Chargement des données paginées et statistiques serveur (sans dépendance sur activeTab -> bascule 0ms !)
   const loadData = useCallback(async () => {
+    const reqId = ++requestIdRef.current;
     setIsLoadingPage(true);
     const filterParams: HistoryFiltersInput = {
       period,
@@ -261,6 +282,8 @@ export function HistoryView({
       getHistoryStatsAction(filterParams),
     ]);
 
+    if (reqId !== requestIdRef.current) return;
+
     if (pageRes.success && pageRes.data) {
       setTransactions(pageRes.data.items);
       setNextCursor(pageRes.data.nextCursor);
@@ -272,17 +295,17 @@ export function HistoryView({
     setIsLoadingPage(false);
   }, [period, typeFilter, categoryFilter, paymentFilter, debouncedSearch, appliedCustomDates]);
 
-  const isFirstMount = useRef(true);
+  const lastLoadedFilterKeyRef = useRef<string | null>(
+    initialTransactions.length > 0 || initialStats !== null ? filterKey : null
+  );
 
   useEffect(() => {
-    if (isFirstMount.current) {
-      isFirstMount.current = false;
-      if (initialTransactions.length > 0 || initialStats !== null) {
-        return;
-      }
+    if (lastLoadedFilterKeyRef.current === filterKey) {
+      return;
     }
+    lastLoadedFilterKeyRef.current = filterKey;
     loadData();
-  }, [loadData, initialTransactions.length, initialStats]);
+  }, [filterKey, loadData]);
 
   const handleLoadMore = async () => {
     if (!nextCursor || isLoadingMore) return;
