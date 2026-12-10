@@ -1,7 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { useState, useMemo, useEffect } from 'react';
 import { FinancialSummary } from '@/types/statistics';
 import { Transaction } from '@/types/transaction';
 import { RecurringRuleItem } from '@/actions/recurring';
@@ -13,6 +12,7 @@ import { BalanceSummary } from '@/components/home/BalanceSummary';
 import { HomeActions } from '@/components/home/HomeActions';
 import { HomeContextualSlot } from '@/components/home/HomeContextualSlot';
 import { RecentTransactionsList } from '@/components/home/RecentTransactionsList';
+import { UpcomingRecurrencesModal } from '@/components/home/UpcomingRecurrencesModal';
 
 interface HomeDashboardViewProps {
   globalBalance: number;
@@ -38,21 +38,22 @@ export function HomeDashboardView({
   currentMonth,
   currentMonthLabel,
 }: HomeDashboardViewProps) {
-  const router = useRouter();
   const [selectedPeriod, setSelectedPeriod] = useState<HomePeriod>('month');
+  const [isUpcomingModalOpen, setIsUpcomingModalOpen] = useState<boolean>(false);
   const { isHidden, togglePrivacy } = usePrivacyMode();
-  const slotRef = useRef<HTMLDivElement>(null);
 
-  const initialUrgentRules = useMemo(
-    () => filterAndSortUrgentRecurringRules(initialDueRules),
-    [initialDueRules]
-  );
-
-  const [urgentRules, setUrgentRules] = useState<RecurringRuleItem[]>(initialUrgentRules);
+  // Toutes les récurrences actives non traitées du mois (entrées + sorties)
+  const [pendingRules, setPendingRules] = useState<RecurringRuleItem[]>(initialDueRules);
 
   useEffect(() => {
-    setUrgentRules(initialUrgentRules);
-  }, [initialUrgentRules]);
+    setPendingRules(initialDueRules);
+  }, [initialDueRules]);
+
+  // Sous-ensemble urgent/proche (J <= 7) pour le slot prioritaire du Home
+  const urgentRules = useMemo(
+    () => filterAndSortUrgentRecurringRules(pendingRules),
+    [pendingRules]
+  );
 
   const hasCriticalRecurring = useMemo(
     () => urgentRules.some((r) => (r.daysUntilDue ?? 99) <= 0),
@@ -60,15 +61,7 @@ export function HomeDashboardView({
   );
 
   const handleRuleProcessed = (ruleId: string) => {
-    setUrgentRules((prev) => prev.filter((r) => r.id !== ruleId));
-  };
-
-  const handleBellClick = () => {
-    if (urgentRules.length > 0 && slotRef.current) {
-      slotRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      return;
-    }
-    router.push('/recurrences');
+    setPendingRules((prev) => prev.filter((r) => r.id !== ruleId));
   };
 
   return (
@@ -80,9 +73,9 @@ export function HomeDashboardView({
         currentMonthLabel={currentMonthLabel}
         isAmountHidden={isHidden}
         onTogglePrivacy={togglePrivacy}
-        urgentRecurringCount={urgentRules.length}
+        urgentRecurringCount={pendingRules.length}
         hasCriticalRecurring={hasCriticalRecurring}
-        onBellClick={handleBellClick}
+        onBellClick={() => setIsUpcomingModalOpen(true)}
       />
 
       {/* Zone 2 : Carte Hero Financière unifiée (4-en-1) */}
@@ -93,11 +86,11 @@ export function HomeDashboardView({
         isAmountHidden={isHidden}
       />
 
-      {/* Zone 3 : Actions rapides compactes (4 icônes horizontales) */}
+      {/* Zone 3 : Actions rapides compactes (4 icônes horizontales néobrutalistes) */}
       <HomeActions urgentRecurringCount={urgentRules.length} />
 
-      {/* Zone 4 : Slot contextuel unique (Échéances urgentes OU Insight fermable) */}
-      <div ref={slotRef} className="w-full">
+      {/* Zone 4 : Slot contextuel dynamique avec carrousel (Échéances urgentes OU Insights fermables) */}
+      <div className="w-full">
         <HomeContextualSlot
           urgentRules={urgentRules}
           insights={insights}
@@ -113,6 +106,15 @@ export function HomeDashboardView({
         isAmountHidden={isHidden}
         maxItems={3}
         variant="compact"
+      />
+
+      {/* Popup instantané de la cloche : toutes les récurrences à venir (entrées et sorties) */}
+      <UpcomingRecurrencesModal
+        isOpen={isUpcomingModalOpen}
+        onClose={() => setIsUpcomingModalOpen(false)}
+        rules={pendingRules}
+        isAmountHidden={isHidden}
+        onRuleProcessed={handleRuleProcessed}
       />
     </div>
   );

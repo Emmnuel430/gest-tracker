@@ -102,8 +102,26 @@ describe('Version 2.18.0 — Refonte Densité & Hiérarchie du Tableau de Bord (
     assert.match(dashboardView, /BalanceSummary/);
     assert.match(dashboardView, /HomeActions/);
     assert.match(dashboardView, /HomeContextualSlot/);
+    assert.match(dashboardView, /UpcomingRecurrencesModal/);
     assert.match(dashboardView, /maxItems=\{3\}/);
     assert.match(dashboardView, /variant="compact"/);
+
+    const contextualSlot = fs.readFileSync(
+      path.join(rootDir, 'components', 'home', 'HomeContextualSlot.tsx'),
+      'utf8'
+    );
+    assert.match(contextualSlot, /aria-roledescription="carousel"/);
+    assert.match(contextualSlot, /setInterval/);
+    assert.match(contextualSlot, /translateX/);
+    assert.match(contextualSlot, /useReducedMotion/);
+
+    const upcomingModal = fs.readFileSync(
+      path.join(rootDir, 'components', 'home', 'UpcomingRecurrencesModal.tsx'),
+      'utf8'
+    );
+    assert.match(upcomingModal, /INCOME/);
+    assert.match(upcomingModal, /EXPENSE/);
+    assert.match(upcomingModal, /processRecurringRuleAction/);
 
     const txItem = fs.readFileSync(
       path.join(rootDir, 'components', 'transactions', 'TransactionListItem.tsx'),
@@ -131,6 +149,7 @@ describe('Version 2.18.0 — Refonte Densité & Hiérarchie du Tableau de Bord (
       path.join(rootDir, 'components', 'home', 'BalanceSummary.tsx'),
       path.join(rootDir, 'components', 'home', 'HomeActions.tsx'),
       path.join(rootDir, 'components', 'home', 'HomeContextualSlot.tsx'),
+      path.join(rootDir, 'components', 'home', 'UpcomingRecurrencesModal.tsx'),
       path.join(rootDir, 'components', 'home', 'RecentTransactionsList.tsx'),
       path.join(rootDir, 'components', 'transactions', 'TransactionListItem.tsx'),
       path.join(rootDir, 'components', 'layout', 'BottomNav.tsx'),

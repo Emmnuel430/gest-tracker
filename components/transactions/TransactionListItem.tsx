@@ -59,12 +59,12 @@ export function TransactionListItem({
         <div
           className={
             isCompact
-              ? `w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+              ? `w-9 h-9 rounded-xl border-2 border-[#111827] dark:border-[#475569] shadow-[1.5px_1.5px_0px_0px_#111827] dark:shadow-[1.5px_1.5px_0px_0px_#000000] flex items-center justify-center shrink-0 ${
                   isIncome
-                    ? 'bg-[#DCFCE7] dark:bg-[#064E3B]/50 text-[#16A34A] dark:text-[#4ADE80]'
+                    ? 'bg-[#DCFCE7] dark:bg-[#064E3B]/70 text-[#16A34A] dark:text-[#4ADE80]'
                     : isTransfer
-                    ? 'bg-[#DBEAFE] dark:bg-[#1E3A8A]/50 text-[#2563EB] dark:text-[#60A5FA]'
-                    : 'bg-[#FEE2E2] dark:bg-[#7F1D1D]/40 text-[#DC2626] dark:text-[#F87171]'
+                    ? 'bg-[#DBEAFE] dark:bg-[#1E3A8A]/70 text-[#2563EB] dark:text-[#60A5FA]'
+                    : 'bg-[#FEE2E2] dark:bg-[#7F1D1D]/60 text-[#DC2626] dark:text-[#F87171]'
                 }`
               : `w-9 h-9 border-2 border-[#111827] dark:border-white rounded-lg flex items-center justify-center shadow-[1px_1px_0px_0px_#111827] dark:shadow-[1px_1px_0px_0px_#000000] shrink-0 ${
                   isIncome

@@ -29,19 +29,19 @@ function ActionIconTile({
     <div className="flex flex-col items-center gap-1.5 select-none">
       <div
         className={cn(
-          'relative w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white dark:bg-[#1E293B] border border-neutral-200 dark:border-[#334155] flex items-center justify-center transition-all duration-150 group-hover:border-[#111827] dark:group-hover:border-slate-400 group-hover:-translate-y-0.5 group-active:scale-95',
-          pending && 'scale-95 border-[#2563EB] bg-[#EFF6FF] dark:bg-[#1E3A8A]/40'
+          'relative w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white dark:bg-[#1E293B] border-2 border-[#111827] dark:border-[#475569] shadow-[3px_3px_0px_0px_#111827] dark:shadow-[3px_3px_0px_0px_#000000] flex items-center justify-center transition-all duration-150 group-hover:-translate-x-[1px] group-hover:-translate-y-[1px] group-hover:shadow-[4px_4px_0px_0px_#111827] dark:group-hover:shadow-[4px_4px_0px_0px_#000000] group-active:translate-x-[2px] group-active:translate-y-[2px] group-active:shadow-none',
+          pending && 'bg-[#FFE600] border-[#111827] translate-x-[2px] translate-y-[2px] shadow-none'
         )}
       >
-        <Icon className={cn('w-5 h-5 sm:w-6 sm:h-6 stroke-[2.5]', iconColorClass)} />
+        <Icon className={cn('w-5 h-5 sm:w-6 sm:h-6 stroke-[2.75]', pending ? 'text-[#111827]' : iconColorClass)} />
         {badgeCount > 0 && (
           <span
             aria-hidden="true"
-            className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-[#F59E0B] border-2 border-white dark:border-[#0F172A]"
+            className="absolute -top-1.5 -right-1.5 w-3 h-3 rounded-full bg-[#FFE600] border-2 border-[#111827] dark:border-[#0F172A]"
           />
         )}
       </div>
-      <span className="text-[11px] sm:text-xs font-bold text-[#111827] dark:text-slate-200 truncate max-w-full">
+      <span className="text-[11px] sm:text-xs font-black text-[#111827] dark:text-slate-100 truncate max-w-full">
         {pending ? 'Ouverture...' : label}
       </span>
     </div>
@@ -98,10 +98,10 @@ export function HomeActions({ urgentRecurringCount = 0 }: HomeActionsProps) {
           className="group block w-full outline-hidden cursor-pointer focus-visible:rounded-2xl"
         >
           <div className="flex flex-col items-center gap-1.5 select-none">
-            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white dark:bg-[#1E293B] border border-neutral-200 dark:border-[#334155] flex items-center justify-center transition-all duration-150 group-hover:border-[#111827] dark:group-hover:border-slate-400 group-hover:-translate-y-0.5 group-active:scale-95">
-              <ArrowRightLeft className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.5] text-[#2563EB] dark:text-[#60A5FA]" />
+            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white dark:bg-[#1E293B] border-2 border-[#111827] dark:border-[#475569] shadow-[3px_3px_0px_0px_#111827] dark:shadow-[3px_3px_0px_0px_#000000] flex items-center justify-center transition-all duration-150 group-hover:-translate-x-[1px] group-hover:-translate-y-[1px] group-hover:shadow-[4px_4px_0px_0px_#111827] dark:group-hover:shadow-[4px_4px_0px_0px_#000000] group-active:translate-x-[2px] group-active:translate-y-[2px] group-active:shadow-none">
+              <ArrowRightLeft className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.75] text-[#2563EB] dark:text-[#60A5FA]" />
             </div>
-            <span className="text-[11px] sm:text-xs font-bold text-[#111827] dark:text-slate-200 truncate max-w-full">
+            <span className="text-[11px] sm:text-xs font-black text-[#111827] dark:text-slate-100 truncate max-w-full">
               Virement
             </span>
           </div>

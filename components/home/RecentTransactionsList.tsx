@@ -68,7 +68,7 @@ export function RecentTransactionsList({
       </div>
 
       {variant === 'compact' ? (
-        <div className="bg-white dark:bg-[#1E293B] border border-neutral-200 dark:border-[#334155] rounded-2xl divide-y divide-neutral-200 dark:divide-slate-800 overflow-hidden">
+        <div className="bg-white dark:bg-[#1E293B] border-2 border-[#111827] dark:border-[#475569] rounded-2xl shadow-[4px_4px_0px_0px_#111827] dark:shadow-[4px_4px_0px_0px_#000000] divide-y-2 divide-[#111827]/10 dark:divide-slate-700/80 overflow-hidden">
           {displayedTransactions.map((tx) => (
             <TransactionListItem
               key={tx.id}
