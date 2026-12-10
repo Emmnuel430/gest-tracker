@@ -42,7 +42,7 @@
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.4.0",
     "prisma": "^7.10.0",
-    "supabase": "^2.119.0",
+    "supabase": "^2.122.1",
     "tailwindcss": "^4",
     "tsx": "^4.19.3",
     "typescript": "^5"
