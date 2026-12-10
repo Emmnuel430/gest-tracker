@@ -18,10 +18,10 @@ describe('Version 2.13.0 (évolué en 2.18.0) — Trilogie Financière sur Accue
     assert.match(content, /href=['"]\/sortant['"]/);
     assert.match(content, /Sortie/);
 
-    // 3. Virement Interne (ouverture directe de TransferModal)
+    // 3. Virement Interne (page dédiée /virement depuis v2.19.0)
+    assert.match(content, /href=['"]\/virement['"]/);
     assert.match(content, /Virement/);
     assert.match(content, /ArrowRightLeft/);
-    assert.match(content, /TransferModal/);
 
     // 4. Accès direct Récurrents (ajouté en v2.18.0)
     assert.match(content, /href=['"]\/recurrences['"]/);

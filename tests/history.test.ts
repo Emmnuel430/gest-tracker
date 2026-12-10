@@ -23,7 +23,7 @@ test('History Display Matrix (v2.4.0 Specifications - rm.md Section 6.2)', async
     assert.strictEqual(visibility.effectiveActiveTab, 'list');
   });
 
-  await t.test('Cas Entrées (INCOME) : Résumé financier masqué, label "Moyen de réception"', () => {
+  await t.test('Cas Entrées (INCOME) : Résumé adaptatif income_only, label "Moyen de réception"', () => {
     const visibility = getHistoryVisibility({
       period: 'month',
       type: 'INCOME',
@@ -32,8 +32,9 @@ test('History Display Matrix (v2.4.0 Specifications - rm.md Section 6.2)', async
       activeTab: 'analytics',
     });
 
-    // Règle 6.2 : Le résumé financier est masqué pour le type Entrées
-    assert.strictEqual(visibility.showFinancialSummary, false);
+    // Règle Q4 / Q37 (v2.19.0) : Résumé adaptatif 1 carte dédiée aux Entrées
+    assert.strictEqual(visibility.showFinancialSummary, true);
+    assert.strictEqual(visibility.summaryMode, 'income_only');
     assert.strictEqual(visibility.showAnalyticsTab, true);
     assert.strictEqual(visibility.showComparisonTab, true);
     assert.strictEqual(visibility.paymentLabel, 'Moyen de réception');

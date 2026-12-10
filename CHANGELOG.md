@@ -1,5 +1,28 @@
 # Changelog
 
+## [2.19.0] - 2026-12-10
+
+### Features
+- **virement-page** : Promotion du popup `TransferModal` en page dédiée `/virement` (`app/virement/page.tsx`, `app/virement/loading.tsx`, protection `middleware.ts`) alignée sur `/entrant` et `/sortant` (`VIR-01..07`) :
+  - Nouveau composant `TransferForm` avec préchargement SSR, sélection visuelle des comptes avec soldes en direct, bouton d'inversion rapide Source <-> Cible (`Inverser`), bloc dépliable **Date & heure rétroactives**, section frais repliable et support du lien profond `/virement?from=<walletId>&returnTo=/portefeuilles`.
+  - Branchement direct depuis `HomeActions` (`/virement`) et `PortefeuillesView` (`/virement?from=...`).
+- **flows-ux** : Amélioration de `TransactionForm` (`/entrant` & `/sortant`) : libellés contextuels (« Compte crédité (réception) » vs « Compte débité »), affichage du solde sur chaque tuile portefeuille, placeholders de notes contextualisés, remplacement des glyphes Unicode par les icônes Lucide `Plus` / `Minus`, ajout des `metadata` et accélération du retour après enregistrement (`FLUX-03..05`).
+- **historique** : Refonte des filtres et de l'affichage contextuel par onglet de `/historique` (`HIST-01..08`) :
+  - Ajout du filtre Type `Virements internes` (`TRANSFER`) et prise en charge des virements (`walletId` / `targetWalletId`) lors du filtrage par compte.
+  - Ajout d'une barre de recherche textuelle instantanée (`?q=`, debounce 300ms) portant sur la note, la catégorie et le compte, ainsi que d'une barre de **chips de filtres actifs amovibles** visible même panneau replié.
+  - Résumé financier adaptatif selon le type filtré (`3 cartes` sur `Tous`, `1 carte` dédiée sur `Entrées`, `Sorties` et `Virements` neutres).
+  - Sélecteur explicite `Dépenses / Revenus` dans l'onglet `Graphiques` lorsque `type = Tous`, masquage du graphique par compte redondant si un seul compte est filtré, et masquage de `Comparatif` sur `period = all` et `type = TRANSFER`.
+
+### Bug Fixes
+- **integrity** : Ajout des gardes serveur `isArchived: false` et `deletedAt: null` dans `createTransactionAction` et `transferBetweenWalletsAction`, persistance stricte via `Prisma.Decimal`, et invalidation systématique des routes `/budgets` et `/gestion` (`FLUX-01`, `FLUX-02`, `VIR-06`).
+- **historique** : Suppression de la date personnalisée codée en dur (`'2026-09-01'`) dans `HistoryView` au profit de l'initialisation depuis les paramètres d'URL (`start`/`end`) avec repli sur le mois courant (`HIST-03`).
+- **performance** : Retrait de `activeTab` des dépendances de `loadData` dans `HistoryView`, éliminant les doubles requêtes serveur inutiles lors des changements d'onglet (`HIST-04`).
+
+### Tests
+- **tests** : Nouvelle suite automatisée (`tests/v2190-flows-history.test.ts`) validant la matrice de visibilité étendue (`TRANSFER`, compte unique, période `all`), `HistoryFiltersSchema`, la route `/virement`, les gardes `isArchived`/`Prisma.Decimal` et le contrôle Zéro Emoji / Zéro Glyphe Unicode.
+
+---
+
 ## [2.18.0] - 2026-12-10
 
 ### Features

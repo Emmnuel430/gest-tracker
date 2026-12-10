@@ -1,7 +1,13 @@
+import { Metadata } from 'next';
 import { TransactionForm } from '@/components/transactions/TransactionForm';
 import { requireOnboarding } from '@/lib/onboarding';
 import { getCategoriesAction } from '@/actions/categories';
 import { getWalletsAction } from '@/actions/wallets';
+
+export const metadata: Metadata = {
+  title: 'Nouvelle Dépense | GEST TRACKER',
+  description: 'Enregistrez rapidement une dépense quotidienne ou exceptionnelle en FCFA.',
+};
 
 export default async function SortantPage() {
   await requireOnboarding();

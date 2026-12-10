@@ -2,13 +2,13 @@
 
 import React, { useState, useEffect, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Check, Calendar, AlertTriangle, RotateCcw, Plus, Wallet, Tag } from "lucide-react";
+import { ArrowLeft, Check, Calendar, AlertTriangle, RotateCcw, Plus, Minus, Wallet, Tag } from "lucide-react";
 import Link from "next/link";
 import { useCategories, useWallets } from "@/components/providers/ReferenceDataProvider";
 import { createTransactionAction } from "@/actions/transactions";
 import { Button } from "@/components/ui/Button";
 import { CurrencyInput } from "@/components/ui/CurrencyInput";
-import { APP_CONFIG, parseAmountInput } from "@/constants/config";
+import { APP_CONFIG, formatCurrency, parseAmountInput } from "@/constants/config";
 import { formatDateForInput, formatTimeForInput, combineDateAndTime } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { CategoryItem } from "@/lib/categories";
@@ -133,10 +133,14 @@ export function TransactionForm({
         setSuccessMessage(
           response.message || "Opération enregistrée avec succès !",
         );
+        await refreshWallets();
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("gt-refresh-reference-data"));
+        }
         setTimeout(() => {
           router.push("/app");
           router.refresh();
-        }, 800);
+        }, 450);
       } else {
         setErrorMessage(response.error || "Une erreur est survenue");
         if (response.fieldErrors) {
@@ -262,7 +266,7 @@ export function TransactionForm({
           <div>
             <div className="flex items-center justify-between mb-2">
               <label className="block text-xs font-black uppercase tracking-wider text-[#111827] dark:text-[#F8FAFC]">
-                Portefeuille source *
+                {isIncome ? "Compte crédité (réception) *" : "Compte débité *"}
               </label>
               <Link
                 href="/portefeuilles"
@@ -299,20 +303,27 @@ export function TransactionForm({
                         setPayment(w.name);
                       }}
                       className={cn(
-                        "px-3 py-2 rounded-lg text-xs font-black uppercase tracking-wide border-2 border-[#111827] dark:border-[#334155] transition-all cursor-pointer select-none flex items-center justify-between gap-1.5",
+                        "px-3 py-2 rounded-xl text-left border-2 border-[#111827] dark:border-[#334155] transition-all cursor-pointer select-none",
                         isSelected
                           ? "shadow-[3px_3px_0px_0px_#111827] dark:shadow-[3px_3px_0px_0px_#000000] -translate-y-0.5 ring-2 ring-[#111827] dark:ring-white bg-white dark:bg-[#1E293B]"
                           : "bg-white dark:bg-[#131C31] text-[#111827] dark:text-neutral-300 hover:bg-[#EFF6FF] dark:hover:bg-[#1E293B] shadow-[1px_1px_0px_0px_#111827] dark:shadow-[1px_1px_0px_0px_#000000]"
                       )}
                     >
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0 border border-[#111827]"
-                          style={{ backgroundColor: w.color }}
-                        />
-                        <span className="truncate">{w.name}</span>
+                      <div className="flex items-center justify-between gap-1.5">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0 border border-[#111827]"
+                            style={{ backgroundColor: w.color }}
+                          />
+                          <span className="text-xs font-black uppercase tracking-wide truncate text-[#111827] dark:text-white">
+                            {w.name}
+                          </span>
+                        </div>
+                        {isSelected && <Check className="w-3.5 h-3.5 stroke-3 shrink-0" />}
                       </div>
-                      {isSelected && <Check className="w-3.5 h-3.5 stroke-3 shrink-0" />}
+                      <p className="text-[10px] font-bold text-neutral-500 dark:text-slate-400 mt-0.5 tabular-nums truncate">
+                        {formatCurrency(w.currentBalance)}
+                      </p>
                     </button>
                   );
                 })}
@@ -327,7 +338,11 @@ export function TransactionForm({
             </label>
             <input
               type="text"
-              placeholder="Ex: Déjeuner au restaurant, virement..."
+              placeholder={
+                isIncome
+                  ? "Ex: Salaire mensuel, mission freelance, remboursement..."
+                  : "Ex: Déjeuner au restaurant, transport, courses..."
+              }
               value={note}
               maxLength={250}
               onChange={(e) => setNote(e.target.value)}
@@ -423,13 +438,21 @@ export function TransactionForm({
             fullWidth
             variant={isIncome ? "success" : "danger"}
             disabled={isPending || effectiveCategories.length === 0 || effectiveWallets.length === 0}
-            className="text-base py-4"
+            className="text-base py-4 inline-flex items-center justify-center gap-2"
           >
-            {isPending
-              ? "Enregistrement..."
-              : isIncome
-                ? "＋ Enregistrer ce Revenu"
-                : "− Enregistrer cette Dépense"}
+            {isPending ? (
+              <span>Enregistrement...</span>
+            ) : isIncome ? (
+              <>
+                <Plus className="w-4 h-4 stroke-[3]" />
+                <span>Enregistrer ce Revenu</span>
+              </>
+            ) : (
+              <>
+                <Minus className="w-4 h-4 stroke-[3]" />
+                <span>Enregistrer cette Dépense</span>
+              </>
+            )}
           </Button>
         </form>
       </div>

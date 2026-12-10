@@ -175,6 +175,7 @@ export const config = {
     '/app',
     '/entrant',
     '/sortant',
+    '/virement',
     '/historique',
     '/budgets',
     '/recurrences',

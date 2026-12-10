@@ -70,6 +70,9 @@ export async function createTransactionAction(
       if (!cat || cat.userId !== user.id) {
         return { success: false, error: 'Catégorie non autorisée' };
       }
+      if (cat.isArchived) {
+        return { success: false, error: 'Cette catégorie est archivée et ne peut plus être utilisée' };
+      }
       if (cat.kind !== 'BOTH' && cat.kind !== type) {
         return { success: false, error: 'Catégorie incompatible avec ce type d’opération' };
       }
@@ -78,25 +81,36 @@ export async function createTransactionAction(
         where: { userId_name: { userId: user.id, name: category } },
       });
       if (cat) {
+        if (cat.isArchived) {
+          return { success: false, error: 'Cette catégorie est archivée et ne peut plus être utilisée' };
+        }
+        if (cat.kind !== 'BOTH' && cat.kind !== type) {
+          return { success: false, error: 'Catégorie incompatible avec ce type d’opération' };
+        }
         resolvedCategoryId = cat.id;
       }
     }
 
-    // Résolution du portefeuille et synchronisation du moyen de paiement
+    // Résolution du portefeuille actif et synchronisation du moyen de paiement
     let resolvedWalletId: string | null = walletId || null;
     let resolvedPaymentName: string = payment;
 
     if (resolvedWalletId) {
       const w = await prisma.wallet.findFirst({
-        where: { id: resolvedWalletId, userId: user.id },
+        where: { id: resolvedWalletId, userId: user.id, deletedAt: null, isArchived: false },
       });
       if (!w) {
-        return { success: false, error: 'Portefeuille non autorisé ou introuvable' };
+        return { success: false, error: 'Portefeuille introuvable, archivé ou supprimé' };
       }
       resolvedPaymentName = w.name;
     } else if (payment) {
       const w = await prisma.wallet.findFirst({
-        where: { userId: user.id, name: { equals: payment, mode: 'insensitive' } },
+        where: {
+          userId: user.id,
+          deletedAt: null,
+          isArchived: false,
+          name: { equals: payment, mode: 'insensitive' },
+        },
       });
       if (w) {
         resolvedWalletId = w.id;
@@ -112,7 +126,7 @@ export async function createTransactionAction(
       data: {
         userId: user.id,
         type,
-        amount,
+        amount: new Prisma.Decimal(amount),
         category,
         categoryId: resolvedCategoryId,
         payment: resolvedPaymentName,
@@ -126,6 +140,8 @@ export async function createTransactionAction(
     revalidatePath('/app');
     revalidatePath('/historique');
     revalidatePath('/portefeuilles');
+    revalidatePath('/budgets');
+    revalidatePath('/gestion');
     revalidatePath('/entrant');
     revalidatePath('/sortant');
 
@@ -222,13 +238,88 @@ export interface TransactionsPageResult {
 
 export interface HistoryStatsResult {
   summary: FinancialSummary;
+  transferVolume: number;
+  transferCount: number;
   categoryBreakdown: CategoryBreakdown[];
+  incomeCategoryBreakdown: CategoryBreakdown[];
   paymentBreakdown: PaymentMethodBreakdown[];
+  incomePaymentBreakdown: PaymentMethodBreakdown[];
   periodComparison: PeriodComparisonData | null;
 }
 
+export interface HistoryBundleResult {
+  page: TransactionsPageResult;
+  stats: HistoryStatsResult;
+}
+
 /**
- * Récupère une page de transactions avec pagination par curseur (v2.4.0)
+ * Construit la clause Prisma de filtrage pour l'historique (incluant recherche q et virements par compte).
+ */
+async function buildHistoryWhereClause(
+  userId: string,
+  filters: HistoryFiltersInput,
+  dateRange: DateRange | null
+): Promise<Prisma.TransactionWhereInput> {
+  const andConditions: Prisma.TransactionWhereInput[] = [{ userId }];
+
+  if (dateRange) {
+    andConditions.push({
+      date: { gte: dateRange.from, lte: dateRange.to },
+    });
+  }
+
+  if (filters.type && filters.type !== 'all') {
+    andConditions.push({ type: filters.type });
+  }
+
+  if (
+    filters.category &&
+    filters.category !== 'all' &&
+    filters.type !== 'TRANSFER'
+  ) {
+    andConditions.push({ category: filters.category });
+  }
+
+  if (filters.payment && filters.payment !== 'all') {
+    const matchedWallet = await prisma.wallet.findFirst({
+      where: {
+        userId,
+        name: { equals: filters.payment, mode: 'insensitive' },
+      },
+      select: { id: true, name: true },
+    });
+
+    if (matchedWallet) {
+      andConditions.push({
+        OR: [
+          { walletId: matchedWallet.id },
+          { targetWalletId: matchedWallet.id },
+          { payment: { equals: filters.payment, mode: 'insensitive' } },
+        ],
+      });
+    } else {
+      andConditions.push({
+        payment: { equals: filters.payment, mode: 'insensitive' },
+      });
+    }
+  }
+
+  const query = filters.search?.trim();
+  if (query) {
+    andConditions.push({
+      OR: [
+        { note: { contains: query, mode: 'insensitive' } },
+        { category: { contains: query, mode: 'insensitive' } },
+        { payment: { contains: query, mode: 'insensitive' } },
+      ],
+    });
+  }
+
+  return andConditions.length === 1 ? andConditions[0] : { AND: andConditions };
+}
+
+/**
+ * Récupère une page de transactions avec pagination par curseur (v2.4.0 / v2.19.0)
  */
 export async function getTransactionsPageAction(
   filters: HistoryFiltersInput,
@@ -238,30 +329,15 @@ export async function getTransactionsPageAction(
   try {
     const user = await getAuthenticatedUser();
 
-    const where: Prisma.TransactionWhereInput = {
-      userId: user.id,
-    };
-
+    let range: DateRange | null = null;
     if (filters.period && filters.period !== 'all') {
       const p = filters.period as PeriodType;
-      const range = getDateRangeForPeriod(p, filters.startDate, filters.endDate);
-      where.date = { gte: range.from, lte: range.to };
+      range = getDateRangeForPeriod(p, filters.startDate, filters.endDate);
     } else if (filters.startDate && filters.endDate) {
-      const range = getDateRangeForPeriod('custom', filters.startDate, filters.endDate);
-      where.date = { gte: range.from, lte: range.to };
+      range = getDateRangeForPeriod('custom', filters.startDate, filters.endDate);
     }
 
-    if (filters.type && filters.type !== 'all') {
-      where.type = filters.type;
-    }
-
-    if (filters.category && filters.category !== 'all') {
-      where.category = filters.category;
-    }
-
-    if (filters.payment && filters.payment !== 'all') {
-      where.payment = filters.payment;
-    }
+    const where = await buildHistoryWhereClause(user.id, filters, range);
 
     const totalCount = await prisma.transaction.count({ where });
 
@@ -307,96 +383,92 @@ export async function getHistoryStatsAction(
   try {
     const user = await getAuthenticatedUser();
 
-    const where: Prisma.TransactionWhereInput = {
-      userId: user.id,
-    };
-
     let currentRange: DateRange | null = null;
     if (filters.period && filters.period !== 'all') {
       const p = filters.period as PeriodType;
       currentRange = getDateRangeForPeriod(p, filters.startDate, filters.endDate);
-      where.date = { gte: currentRange.from, lte: currentRange.to };
     } else if (filters.startDate && filters.endDate) {
       currentRange = getDateRangeForPeriod('custom', filters.startDate, filters.endDate);
-      where.date = { gte: currentRange.from, lte: currentRange.to };
     }
 
-    if (filters.type && filters.type !== 'all') {
-      where.type = filters.type;
-    }
-    if (filters.category && filters.category !== 'all') {
-      where.category = filters.category;
-    }
-    if (filters.payment && filters.payment !== 'all') {
-      where.payment = filters.payment;
-    }
+    const where = await buildHistoryWhereClause(user.id, filters, currentRange);
 
-    // Récupérer les catégories de l'utilisateur pour les couleurs
-    const userCategories = await prisma.category.findMany({
-      where: { userId: user.id },
-      select: { name: true, color: true },
-    });
+    // Récupérer les catégories, portefeuilles et transactions en parallèle
+    const [userCategories, userWallets, currentTxsRaw] = await Promise.all([
+      prisma.category.findMany({
+        where: { userId: user.id },
+        select: { name: true, color: true },
+      }),
+      prisma.wallet.findMany({
+        where: { userId: user.id },
+        select: { name: true, color: true },
+      }),
+      prisma.transaction.findMany({
+        where,
+        orderBy: { date: 'desc' },
+      }),
+    ]);
+
     const categoryColorMap = new Map<string, string>();
     for (const c of userCategories) {
       categoryColorMap.set(c.name.toLowerCase(), c.color);
     }
     const getCatColor = (name: string) => categoryColorMap.get(name.toLowerCase()) || '#9E9E9E';
 
-    // Récupérer les portefeuilles pour les couleurs de paiement
-    const userWallets = await prisma.wallet.findMany({
-      where: { userId: user.id },
-      select: { name: true, color: true },
-    });
     const walletColorMap = new Map<string, string>();
     for (const w of userWallets) {
       walletColorMap.set(w.name.toLowerCase(), w.color);
     }
     const getWalletColor = (name: string) => walletColorMap.get(name.toLowerCase()) || '#2563EB';
 
-    // Transactions de la période courante filtrée
-    const currentTxsRaw = await prisma.transaction.findMany({
-      where,
-      orderBy: { date: 'desc' },
-    });
     const currentTxs = currentTxsRaw.map(serializeTransaction);
 
     const summary = calculateFinancialSummary(currentTxs);
+    const transferTxs = currentTxs.filter((t) => t.type === 'TRANSFER');
+    const transferVolume = transferTxs.reduce((acc, t) => acc + Math.abs(Number(t.amount)), 0);
+    const transferCount = transferTxs.length;
 
-    // Répartition par catégorie
-    const targetType = filters.type === 'INCOME' ? 'INCOME' : 'EXPENSE';
-    const categoryBreakdown = calculateCategoryBreakdown(currentTxs, targetType, getCatColor);
+    // Répartitions par catégorie (dépenses et entrées précalculées pour bascule 0ms)
+    const expenseCategoryBreakdown = calculateCategoryBreakdown(currentTxs, 'EXPENSE', getCatColor);
+    const incomeCategoryBreakdown = calculateCategoryBreakdown(currentTxs, 'INCOME', getCatColor);
+    const categoryBreakdown =
+      filters.type === 'INCOME' ? incomeCategoryBreakdown : expenseCategoryBreakdown;
 
-    // Répartition par moyen de paiement
-    const paymentTargetTxs = filters.type === 'INCOME'
-      ? currentTxs.filter((t) => t.type === 'INCOME')
-      : currentTxs.filter((t) => t.type === 'EXPENSE');
-    const paymentBreakdown = calculatePaymentMethodBreakdown(paymentTargetTxs);
+    // Répartitions par moyen de paiement / réception
+    const expensePaymentBreakdown = calculatePaymentMethodBreakdown(
+      currentTxs.filter((t) => t.type === 'EXPENSE')
+    );
+    const incomePaymentBreakdown = calculatePaymentMethodBreakdown(
+      currentTxs.filter((t) => t.type === 'INCOME')
+    );
+    const paymentBreakdown =
+      filters.type === 'INCOME' ? incomePaymentBreakdown : expensePaymentBreakdown;
 
-    // Comparatif de période (si applicable et non 'custom' / 'all')
+    // Comparatif de période (masqué sur 'custom', 'all' et 'TRANSFER')
     let periodComparison: PeriodComparisonData | null = null;
-    if (currentRange && filters.period !== 'custom' && filters.period !== 'all') {
+    if (
+      currentRange &&
+      filters.period !== 'custom' &&
+      filters.period !== 'all' &&
+      filters.type !== 'TRANSFER'
+    ) {
       const p = filters.period as PeriodType;
       const prevRange = getPreviousDateRange(p, currentRange);
-
-      const wherePrev: Prisma.TransactionWhereInput = {
-        userId: user.id,
-        date: { gte: prevRange.from, lte: prevRange.to },
-      };
-      if (filters.type && filters.type !== 'all') wherePrev.type = filters.type;
-      if (filters.category && filters.category !== 'all') wherePrev.category = filters.category;
-      if (filters.payment && filters.payment !== 'all') wherePrev.payment = filters.payment;
+      const wherePrev = await buildHistoryWhereClause(user.id, filters, prevRange);
 
       const prevTxsRaw = await prisma.transaction.findMany({
         where: wherePrev,
       });
       const prevTxs = prevTxsRaw.map(serializeTransaction);
 
-      const currentCompareTxs = filters.type === 'INCOME'
-        ? currentTxs.filter((t) => t.type === 'INCOME')
-        : currentTxs.filter((t) => t.type === 'EXPENSE');
-      const prevCompareTxs = filters.type === 'INCOME'
-        ? prevTxs.filter((t) => t.type === 'INCOME')
-        : prevTxs.filter((t) => t.type === 'EXPENSE');
+      const currentCompareTxs =
+        filters.type === 'INCOME'
+          ? currentTxs.filter((t) => t.type === 'INCOME')
+          : currentTxs.filter((t) => t.type === 'EXPENSE');
+      const prevCompareTxs =
+        filters.type === 'INCOME'
+          ? prevTxs.filter((t) => t.type === 'INCOME')
+          : prevTxs.filter((t) => t.type === 'EXPENSE');
 
       periodComparison = buildPeriodComparison(currentCompareTxs, prevCompareTxs, getWalletColor);
     }
@@ -405,8 +477,12 @@ export async function getHistoryStatsAction(
       success: true,
       data: {
         summary,
+        transferVolume,
+        transferCount,
         categoryBreakdown,
+        incomeCategoryBreakdown,
         paymentBreakdown,
+        incomePaymentBreakdown,
         periodComparison,
       },
     };
@@ -415,6 +491,139 @@ export async function getHistoryStatsAction(
     return {
       success: false,
       error: getErrorMessage(error) || 'Impossible de calculer les statistiques d’historique',
+    };
+  }
+}
+
+/**
+ * Récupère en un seul aller-retour serveur la première page paginée et les statistiques
+ * complètes de l'historique (1 vérification Auth, 1 clause Prisma, 0 requête dupliquée).
+ */
+export async function getHistoryDataAction(
+  filters: HistoryFiltersInput,
+  pageSize = 20
+): Promise<ActionResponse<HistoryBundleResult>> {
+  try {
+    const user = await getAuthenticatedUser();
+
+    let currentRange: DateRange | null = null;
+    if (filters.period && filters.period !== 'all') {
+      const p = filters.period as PeriodType;
+      currentRange = getDateRangeForPeriod(p, filters.startDate, filters.endDate);
+    } else if (filters.startDate && filters.endDate) {
+      currentRange = getDateRangeForPeriod('custom', filters.startDate, filters.endDate);
+    }
+
+    const where = await buildHistoryWhereClause(user.id, filters, currentRange);
+
+    const [userCategories, userWallets, currentTxsRaw] = await Promise.all([
+      prisma.category.findMany({
+        where: { userId: user.id },
+        select: { name: true, color: true },
+      }),
+      prisma.wallet.findMany({
+        where: { userId: user.id },
+        select: { name: true, color: true },
+      }),
+      prisma.transaction.findMany({
+        where,
+        orderBy: [{ date: 'desc' }, { id: 'desc' }],
+      }),
+    ]);
+
+    const categoryColorMap = new Map<string, string>();
+    for (const c of userCategories) {
+      categoryColorMap.set(c.name.toLowerCase(), c.color);
+    }
+    const getCatColor = (name: string) => categoryColorMap.get(name.toLowerCase()) || '#9E9E9E';
+
+    const walletColorMap = new Map<string, string>();
+    for (const w of userWallets) {
+      walletColorMap.set(w.name.toLowerCase(), w.color);
+    }
+    const getWalletColor = (name: string) => walletColorMap.get(name.toLowerCase()) || '#2563EB';
+
+    const currentTxs = currentTxsRaw.map(serializeTransaction);
+
+    // Première page paginée (compatible avec getTransactionsPageAction + cursor)
+    const totalCount = currentTxs.length;
+    const hasMore = currentTxs.length > pageSize;
+    const items = hasMore ? currentTxs.slice(0, pageSize) : currentTxs;
+    const nextCursor = hasMore ? items[items.length - 1].id : null;
+
+    // Statistiques financières
+    const summary = calculateFinancialSummary(currentTxs);
+    const transferTxs = currentTxs.filter((t) => t.type === 'TRANSFER');
+    const transferVolume = transferTxs.reduce((acc, t) => acc + Math.abs(Number(t.amount)), 0);
+    const transferCount = transferTxs.length;
+
+    const expenseCategoryBreakdown = calculateCategoryBreakdown(currentTxs, 'EXPENSE', getCatColor);
+    const incomeCategoryBreakdown = calculateCategoryBreakdown(currentTxs, 'INCOME', getCatColor);
+    const categoryBreakdown =
+      filters.type === 'INCOME' ? incomeCategoryBreakdown : expenseCategoryBreakdown;
+
+    const expensePaymentBreakdown = calculatePaymentMethodBreakdown(
+      currentTxs.filter((t) => t.type === 'EXPENSE')
+    );
+    const incomePaymentBreakdown = calculatePaymentMethodBreakdown(
+      currentTxs.filter((t) => t.type === 'INCOME')
+    );
+    const paymentBreakdown =
+      filters.type === 'INCOME' ? incomePaymentBreakdown : expensePaymentBreakdown;
+
+    let periodComparison: PeriodComparisonData | null = null;
+    if (
+      currentRange &&
+      filters.period !== 'custom' &&
+      filters.period !== 'all' &&
+      filters.type !== 'TRANSFER'
+    ) {
+      const p = filters.period as PeriodType;
+      const prevRange = getPreviousDateRange(p, currentRange);
+      const wherePrev = await buildHistoryWhereClause(user.id, filters, prevRange);
+
+      const prevTxsRaw = await prisma.transaction.findMany({
+        where: wherePrev,
+      });
+      const prevTxs = prevTxsRaw.map(serializeTransaction);
+
+      const currentCompareTxs =
+        filters.type === 'INCOME'
+          ? currentTxs.filter((t) => t.type === 'INCOME')
+          : currentTxs.filter((t) => t.type === 'EXPENSE');
+      const prevCompareTxs =
+        filters.type === 'INCOME'
+          ? prevTxs.filter((t) => t.type === 'INCOME')
+          : prevTxs.filter((t) => t.type === 'EXPENSE');
+
+      periodComparison = buildPeriodComparison(currentCompareTxs, prevCompareTxs, getWalletColor);
+    }
+
+    return {
+      success: true,
+      data: {
+        page: {
+          items,
+          nextCursor,
+          totalCount,
+        },
+        stats: {
+          summary,
+          transferVolume,
+          transferCount,
+          categoryBreakdown,
+          incomeCategoryBreakdown,
+          paymentBreakdown,
+          incomePaymentBreakdown,
+          periodComparison,
+        },
+      },
+    };
+  } catch (error: unknown) {
+    console.error('Erreur getHistoryDataAction :', error);
+    return {
+      success: false,
+      error: getErrorMessage(error) || 'Impossible de charger l’historique',
     };
   }
 }
@@ -557,6 +766,8 @@ export async function deleteTransactionAction(id: string): Promise<ActionRespons
     revalidatePath('/app');
     revalidatePath('/historique');
     revalidatePath('/portefeuilles');
+    revalidatePath('/budgets');
+    revalidatePath('/gestion');
 
     return {
       success: true,
