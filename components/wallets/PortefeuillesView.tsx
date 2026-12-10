@@ -2,11 +2,11 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { ArrowLeft, Plus, ArrowRightLeft, RefreshCw, Wallet as WalletIcon } from 'lucide-react';
 import { WalletItem, NetWorthSummary, getWalletsAction, getNetWorthAction } from '@/actions/wallets';
 import { WalletCard } from '@/components/wallets/WalletCard';
 import { WalletModal } from '@/components/wallets/WalletModal';
-import { TransferModal } from '@/components/wallets/TransferModal';
 import { formatCurrency } from '@/constants/config';
 import { Button } from '@/components/ui/Button';
 import { InfoTooltip } from '@/components/ui/InfoTooltip';
@@ -20,13 +20,12 @@ export function PortefeuillesView({
   initialWallets,
   initialNetWorth = null,
 }: PortefeuillesViewProps = {}) {
-  const [wallets, setWallets] = useState<WalletItem[]>([]);
-  const [netWorthData, setNetWorthData] = useState<NetWorthSummary | null>(null);
-  const [loading, setLoading] = useState(true);
+  const router = useRouter();
+  const [wallets, setWallets] = useState<WalletItem[]>(initialWallets || []);
+  const [netWorthData, setNetWorthData] = useState<NetWorthSummary | null>(initialNetWorth);
+  const [loading, setLoading] = useState(!initialWallets);
   const [walletModalOpen, setWalletModalOpen] = useState(false);
-  const [transferModalOpen, setTransferModalOpen] = useState(false);
   const [selectedWallet, setSelectedWallet] = useState<WalletItem | null>(null);
-  const [defaultTransferSourceId, setDefaultTransferSourceId] = useState<string | undefined>(undefined);
   const [showArchived, setShowArchived] = useState<boolean>(false);
 
   const loadWallets = useCallback(async (includeArchived = showArchived) => {
@@ -60,8 +59,11 @@ export function PortefeuillesView({
   };
 
   const handleOpenTransfer = (sourceId?: string) => {
-    setDefaultTransferSourceId(sourceId);
-    setTransferModalOpen(true);
+    const query = new URLSearchParams({ returnTo: '/portefeuilles' });
+    if (sourceId) {
+      query.set('from', sourceId);
+    }
+    router.push(`/virement?${query.toString()}`);
   };
 
   // Patrimoine net total immuable calculé côté serveur (conformément à ADR-02 et Q10)
@@ -217,15 +219,6 @@ export function PortefeuillesView({
         onSuccess={loadWallets}
         initialData={selectedWallet}
         existingWallets={wallets}
-      />
-
-      {/* Modale Virement */}
-      <TransferModal
-        isOpen={transferModalOpen}
-        onClose={() => setTransferModalOpen(false)}
-        onSuccess={loadWallets}
-        wallets={wallets}
-        defaultSourceId={defaultTransferSourceId}
       />
     </div>
   );

@@ -538,14 +538,21 @@ export async function transferBetweenWalletsAction(rawData: unknown): Promise<Ac
 
     const { sourceWalletId, targetWalletId, amount, hasFee, feeMode, feeValue, note, date } = parseResult.data;
 
-    // Récupérer les deux portefeuilles (actifs uniquement)
+    // Récupérer les deux portefeuilles (actifs et non archivés uniquement)
     const [source, target] = await Promise.all([
-      prisma.wallet.findFirst({ where: { id: sourceWalletId, userId: user.id, deletedAt: null } }),
-      prisma.wallet.findFirst({ where: { id: targetWalletId, userId: user.id, deletedAt: null } }),
+      prisma.wallet.findFirst({
+        where: { id: sourceWalletId, userId: user.id, deletedAt: null, isArchived: false },
+      }),
+      prisma.wallet.findFirst({
+        where: { id: targetWalletId, userId: user.id, deletedAt: null, isArchived: false },
+      }),
     ]);
 
     if (!source || !target) {
-      return { success: false, error: 'Un des portefeuilles sélectionnés est introuvable ou supprimé' };
+      return {
+        success: false,
+        error: 'Un des portefeuilles sélectionnés est introuvable, archivé ou supprimé',
+      };
     }
 
     const txDate = date ? new Date(date) : new Date();
@@ -588,13 +595,13 @@ export async function transferBetweenWalletsAction(rawData: unknown): Promise<Ac
       feeCategory = cat;
     }
 
-    // Persistance dans une seule transaction atomique
+    // Persistance dans une seule transaction atomique (Prisma.Decimal)
     const transferTx = await prisma.$transaction(async (tx) => {
       const tTx = await tx.transaction.create({
         data: {
           userId: user.id,
           type: 'TRANSFER',
-          amount,
+          amount: new Prisma.Decimal(amount),
           category: 'Virement interne',
           payment: `${source.name} -> ${target.name}`,
           walletId: sourceWalletId,
@@ -609,7 +616,7 @@ export async function transferBetweenWalletsAction(rawData: unknown): Promise<Ac
           data: {
             userId: user.id,
             type: 'EXPENSE',
-            amount: computedFee,
+            amount: new Prisma.Decimal(computedFee),
             category: feeCategory.name,
             categoryId: feeCategory.id,
             walletId: sourceWalletId,
@@ -629,6 +636,9 @@ export async function transferBetweenWalletsAction(rawData: unknown): Promise<Ac
 
     revalidatePath('/portefeuilles');
     revalidatePath('/historique');
+    revalidatePath('/budgets');
+    revalidatePath('/gestion');
+    revalidatePath('/virement');
     revalidatePath('/');
     revalidatePath('/app');
 
