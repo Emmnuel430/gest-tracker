@@ -11,6 +11,9 @@
 - **home-recents** : Affichage compact des **3 dernières opérations** (`variant="compact"` sur `TransactionListItem`, conservant `variant="card"` par défaut sur `/historique`) avec prise en charge du masquage des montants et ouverture de `TransactionDetailsModal`.
 - **navigation** : Polissage visuel de `BottomNav` (onglets inactifs fondus sur la barre unie, cartouche néobrutaliste réservé à l'onglet actif) et alignement du squelette `app/app/loading.tsx` sur les 5 nouvelles zones (`CLS = 0`).
 
+### Bug Fixes
+- **session-middleware** : Correction de la boucle de redirection `?reason=expired` bloquant l'accès aux pages protégées : remplacement de `Buffer.from(..., 'base64url')` par un encodage Web Standard compatible Edge Runtime dans `lib/session-policy.ts`, ré-émission transparente du cookie `gt_session` lors d'une rotation de clé/environnement si la session Supabase Auth est valide, purge conjointe des cookies `sb-*` lors d'une expiration réelle (`EXPIRED_IDLE` / `EXPIRED_MAX_AGE`) et suppression du paramètre `reason` lors des redirections vers `/app`.
+
 ### Tests
 - **tests** : Nouvelle suite automatisée (`tests/v2180-home-redesign.test.ts`) couvrant la qualification temporelle des échéances (retards, jour J, lendemain, `<= 7j`, `> 7j`, 28/29 février), le masquage de confidentialité, le contrat des 5 zones et le contrôle Zéro Emoji / Zéro Glyphe Unicode, portant la suite globale à 259 tests réussis à 100 %.
 

@@ -77,6 +77,29 @@ function hexToBuffer(hex: string): ArrayBuffer {
   return bytes.buffer;
 }
 
+// Encodage Base64URL 100 % Web Standard (compatible Edge Runtime & Node.js)
+function encodeBase64Url(input: string): string {
+  const bytes = new TextEncoder().encode(input);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+// Décodage Base64URL 100 % Web Standard (compatible Edge Runtime & Node.js)
+function decodeBase64Url(base64Url: string): string {
+  const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+  const padLength = (4 - (base64.length % 4)) % 4;
+  const padded = base64 + '='.repeat(padLength);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
 async function getCryptoKey(): Promise<CryptoKey> {
   const encoder = new TextEncoder();
   const secret = getSecretKey();
@@ -94,7 +117,7 @@ async function getCryptoKey(): Promise<CryptoKey> {
  */
 export async function encodeSignedSession(payload: SessionPayload): Promise<string> {
   const jsonStr = JSON.stringify(payload);
-  const base64Payload = Buffer.from(jsonStr, 'utf8').toString('base64url');
+  const base64Payload = encodeBase64Url(jsonStr);
   
   const key = await getCryptoKey();
   const encoder = new TextEncoder();
@@ -135,7 +158,7 @@ export async function decodeAndVerifySession(token: string): Promise<SessionPayl
 
     if (!isValid) return null;
 
-    const jsonStr = Buffer.from(base64Payload, 'base64url').toString('utf8');
+    const jsonStr = decodeBase64Url(base64Payload);
     const parsed = JSON.parse(jsonStr) as SessionPayload;
 
     if (
